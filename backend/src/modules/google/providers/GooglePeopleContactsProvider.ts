@@ -48,6 +48,31 @@ export class GooglePeopleContactsProvider implements GoogleContactsProvider {
     return { resourceName: created.data.resourceName ?? undefined };
   }
 
+  async deleteContact(contact: Contact): Promise<void> {
+    if (!contact.googleResourceName || contact.googleResourceName.startsWith("mock/")) {
+      return;
+    }
+
+    const people = await this.people();
+
+    try {
+      await people.people.deleteContact({
+        resourceName: contact.googleResourceName
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code === 404) {
+        return;
+      }
+
+      throw error;
+    }
+
+    await this.log("deleteContact", `Contato ${contact.displayName} excluído do Google`, {
+      contactId: contact.id,
+      resourceName: contact.googleResourceName
+    });
+  }
+
   async syncTeamLabel(team: Team): Promise<void> {
     await this.ensureContactGroup(team.name);
     await this.log("syncTeamLabel", `Marcador ${team.name} sincronizado no Google`, {
@@ -80,6 +105,32 @@ export class GooglePeopleContactsProvider implements GoogleContactsProvider {
     });
 
     await this.log("addContactToLabel", `Contato ${contact.displayName} adicionado ao marcador ${labelName} no Google`, {
+      contactId: contact.id,
+      labelName,
+      groupResourceName: group.resourceName
+    });
+  }
+
+  async removeContactFromLabel(contact: Contact, labelName: string): Promise<void> {
+    if (!contact.googleResourceName || contact.googleResourceName.startsWith("mock/") || labelName === "Everyone") {
+      return;
+    }
+
+    const people = await this.people();
+    const group = await this.findContactGroup(labelName);
+
+    if (!group?.resourceName) {
+      return;
+    }
+
+    await people.contactGroups.members.modify({
+      resourceName: group.resourceName,
+      requestBody: {
+        resourceNamesToRemove: [contact.googleResourceName]
+      }
+    });
+
+    await this.log("removeContactFromLabel", `Contato ${contact.displayName} removido do marcador ${labelName} no Google`, {
       contactId: contact.id,
       labelName,
       groupResourceName: group.resourceName
@@ -163,12 +214,7 @@ export class GooglePeopleContactsProvider implements GoogleContactsProvider {
 
   private async ensureContactGroup(name: string): Promise<people_v1.Schema$ContactGroup> {
     const people = await this.people();
-    const groups = await people.contactGroups.list({
-      pageSize: 1000,
-      groupFields: "name,groupType"
-    });
-
-    const existing = groups.data.contactGroups?.find((group) => group.name === name);
+    const existing = await this.findContactGroup(name);
     if (existing?.resourceName) {
       return existing;
     }
@@ -184,6 +230,16 @@ export class GooglePeopleContactsProvider implements GoogleContactsProvider {
     }
 
     return created.data;
+  }
+
+  private async findContactGroup(name: string): Promise<people_v1.Schema$ContactGroup | undefined> {
+    const people = await this.people();
+    const groups = await people.contactGroups.list({
+      pageSize: 1000,
+      groupFields: "name,groupType"
+    });
+
+    return groups.data.contactGroups?.find((group) => group.name === name);
   }
 
   private async log(action: string, message: string, metadata?: Record<string, unknown>): Promise<void> {

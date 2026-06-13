@@ -1,5 +1,8 @@
 import { AppError } from "../../../shared/errors/AppError.js";
+import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
+import type { Team } from "../../teams/entities/Team.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
+import { Contact } from "../entities/Contact.js";
 import { ContactRepository } from "../repositories/ContactRepository.js";
 
 type UpdateContactInput = {
@@ -13,7 +16,8 @@ type UpdateContactInput = {
 export class UpdateContactService {
   constructor(
     private readonly contactRepository = new ContactRepository(),
-    private readonly teamRepository = new TeamRepository()
+    private readonly teamRepository = new TeamRepository(),
+    private readonly googleContactsProvider = createGoogleContactsProvider()
   ) {}
 
   async execute(id: string, input: UpdateContactInput) {
@@ -22,7 +26,11 @@ export class UpdateContactService {
       throw new AppError("Contato não encontrado", 404);
     }
 
-    if (input.teamId && !(await this.teamRepository.findById(input.teamId))) {
+    const previousContact = new Contact(contact);
+    const previousTeam = contact.teamId ? await this.teamRepository.findById(contact.teamId) : undefined;
+    const nextTeam = input.teamId ? await this.teamRepository.findById(input.teamId) : previousTeam;
+
+    if (input.teamId && !nextTeam) {
       throw new AppError("Equipe não encontrada", 404);
     }
 
@@ -41,6 +49,40 @@ export class UpdateContactService {
     }
 
     contact.update(input);
+    await this.syncGroupMembershipChange(previousContact, contact, previousTeam, nextTeam);
+
     return this.contactRepository.update(contact);
+  }
+
+  private async syncGroupMembershipChange(
+    previousContact: Contact,
+    nextContact: Contact,
+    previousTeam?: Team,
+    nextTeam?: Team
+  ): Promise<void> {
+    const emailChanged = previousContact.email !== nextContact.email;
+    const teamChanged = previousTeam?.id !== nextTeam?.id;
+
+    if (!emailChanged && !teamChanged) {
+      return;
+    }
+
+    if (previousTeam) {
+      await this.googleContactsProvider.removeContactFromLabel(previousContact, previousTeam.name);
+    }
+
+    if (!nextTeam) {
+      return;
+    }
+
+    try {
+      await this.googleContactsProvider.addContactToLabel(nextContact, nextTeam.name);
+    } catch (error) {
+      if (previousTeam) {
+        await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+      }
+
+      throw error;
+    }
   }
 }

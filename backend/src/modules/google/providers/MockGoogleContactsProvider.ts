@@ -16,6 +16,13 @@ export class MockGoogleContactsProvider implements GoogleContactsProvider {
     return { resourceName: contact.googleResourceName ?? `mock/people/${contact.id}` };
   }
 
+  async deleteContact(contact: Contact): Promise<void> {
+    await this.log("deleteContact", `Contato ${contact.displayName} excluído do Google`, {
+      contactId: contact.id,
+      email: contact.email
+    });
+  }
+
   async syncTeamLabel(team: Team): Promise<void> {
     await this.log("syncTeamLabel", `Marcador da equipe ${team.name} sincronizado`, {
       teamId: team.id,
@@ -25,6 +32,13 @@ export class MockGoogleContactsProvider implements GoogleContactsProvider {
 
   async addContactToLabel(contact: Contact, labelName: string): Promise<void> {
     await this.log("addContactToLabel", `Contato ${contact.displayName} adicionado ao marcador ${labelName}`, {
+      contactId: contact.id,
+      labelName
+    });
+  }
+
+  async removeContactFromLabel(contact: Contact, labelName: string): Promise<void> {
+    await this.log("removeContactFromLabel", `Contato ${contact.displayName} removido do marcador ${labelName}`, {
       contactId: contact.id,
       labelName
     });

@@ -7,6 +7,8 @@ export type GoogleContactSyncResult = {
 
 export interface GoogleContactsProvider {
   syncContact(contact: Contact): Promise<GoogleContactSyncResult>;
+  deleteContact(contact: Contact): Promise<void>;
   syncTeamLabel(team: Team): Promise<void>;
   addContactToLabel(contact: Contact, labelName: string): Promise<void>;
+  removeContactFromLabel(contact: Contact, labelName: string): Promise<void>;
 }

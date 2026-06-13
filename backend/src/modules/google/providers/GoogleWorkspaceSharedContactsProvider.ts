@@ -1,5 +1,6 @@
-import { google } from "googleapis";
+import { google, type admin_directory_v1 } from "googleapis";
 import { AppError } from "../../../shared/errors/AppError.js";
+import { slugify } from "../../../shared/utils/slugify.js";
 import type { Contact } from "../../contacts/entities/Contact.js";
 import type { Team } from "../../teams/entities/Team.js";
 import { SyncLog } from "../../sync/entities/SyncLog.js";
@@ -7,6 +8,10 @@ import { SyncLogRepository } from "../../sync/repositories/SyncLogRepository.js"
 import type { GoogleContactsProvider, GoogleContactSyncResult } from "./GoogleContactsProvider.js";
 
 const domainSharedContactsScope = "https://www.google.com/m8/feeds";
+const directoryGroupScopes = [
+  "https://www.googleapis.com/auth/admin.directory.group",
+  "https://www.googleapis.com/auth/admin.directory.group.member"
+];
 
 type SharedContactEntry = {
   id?: string;
@@ -57,23 +62,70 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     return { resourceName: created?.id };
   }
 
+  async deleteContact(contact: Contact): Promise<void> {
+    const existing = await this.findContactByEmail(contact.email);
+
+    if (!existing?.editUrl) {
+      return;
+    }
+
+    await this.request(existing.editUrl, {
+      method: "DELETE",
+      headers: {
+        "If-Match": "*"
+      }
+    });
+
+    await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluído do Workspace`, {
+      contactId: contact.id,
+      email: contact.email,
+      domain: this.domain()
+    });
+  }
+
   async syncTeamLabel(team: Team): Promise<void> {
-    await this.log("syncTeamLabel", `Equipe ${team.name} registrada para sincronização Workspace`, {
+    const groupEmail = await this.ensureGroup(team.name);
+
+    await this.log("syncTeamLabel", `Grupo ${groupEmail} sincronizado no Workspace`, {
       teamId: team.id,
+      groupEmail,
       domain: this.domain()
     });
   }
 
   async addContactToLabel(contact: Contact, labelName: string): Promise<void> {
-    await this.log(
-      "addContactToLabel",
-      `Contato ${contact.displayName} disponível no diretório compartilhado ${this.domain()}`,
-      {
+    if (labelName === "Everyone") {
+      await this.log("addContactToLabel", `Contato ${contact.displayName} disponível no diretório compartilhado`, {
         contactId: contact.id,
-        marcadorLogico: labelName,
-        observacao: "No Google Workspace, contatos compartilhados do domínio ficam visíveis para todos os usuários."
-      }
-    );
+        email: contact.email,
+        domain: this.domain()
+      });
+      return;
+    }
+
+    const groupEmail = await this.ensureGroup(labelName);
+    await this.ensureGroupMember(groupEmail, contact.email);
+
+    await this.log("addContactToLabel", `Contato ${contact.displayName} adicionado ao grupo ${groupEmail}`, {
+      contactId: contact.id,
+      email: contact.email,
+      groupEmail
+    });
+  }
+
+  async removeContactFromLabel(contact: Contact, labelName: string): Promise<void> {
+    if (labelName === "Everyone") {
+      return;
+    }
+
+    const groupEmail = this.groupEmail(labelName);
+    await this.removeGroupMember(groupEmail, contact.email);
+
+    await this.log("removeContactFromLabel", `Contato ${contact.displayName} removido do grupo ${groupEmail}`, {
+      contactId: contact.id,
+      email: contact.email,
+      groupEmail
+    });
   }
 
   private async findContactByEmail(email: string): Promise<SharedContactEntry | undefined> {
@@ -106,6 +158,20 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private async accessToken(): Promise<string> {
+    const token = await this.googleAuth([domainSharedContactsScope]).getAccessToken();
+
+    if (!token.token) {
+      throw new AppError("Não foi possível obter token da conta de serviço do Workspace", 502);
+    }
+
+    return token.token;
+  }
+
+  private directory(): admin_directory_v1.Admin {
+    return google.admin({ version: "directory_v1", auth: this.googleAuth(directoryGroupScopes) as never });
+  }
+
+  private googleAuth(scopes: string[]) {
     const serviceAccountEmail = process.env.GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL;
     const adminEmail = process.env.GOOGLE_WORKSPACE_ADMIN_EMAIL;
     const privateKey = this.privateKey();
@@ -114,19 +180,85 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       throw new AppError("Configuração do Google Workspace incompleta no .env", 500);
     }
 
-    const auth = new google.auth.JWT({
+    return new google.auth.JWT({
       email: serviceAccountEmail,
       key: privateKey,
-      scopes: [domainSharedContactsScope],
+      scopes,
       subject: adminEmail
     });
-    const token = await auth.getAccessToken();
+  }
 
-    if (!token.token) {
-      throw new AppError("Não foi possível obter token da conta de serviço do Workspace", 502);
+  private async ensureGroup(teamName: string): Promise<string> {
+    const directory = this.directory();
+    const groupEmail = this.groupEmail(teamName);
+
+    try {
+      await directory.groups.get({ groupKey: groupEmail });
+      return groupEmail;
+    } catch (error) {
+      if (!this.isGoogleNotFound(error)) {
+        throw this.wrapDirectoryError(error, `Não foi possível consultar o grupo ${groupEmail}`);
+      }
     }
 
-    return token.token;
+    try {
+      await directory.groups.insert({
+        requestBody: {
+          email: groupEmail,
+          name: teamName,
+          description: `Grupo sincronizado pela Carteira de Emails para a equipe ${teamName}`
+        }
+      });
+    } catch (error) {
+      if (!this.isGoogleConflict(error)) {
+        throw this.wrapDirectoryError(error, `Não foi possível criar o grupo ${groupEmail}`);
+      }
+    }
+
+    return groupEmail;
+  }
+
+  private async ensureGroupMember(groupEmail: string, memberEmail: string): Promise<void> {
+    const directory = this.directory();
+
+    try {
+      await directory.members.get({ groupKey: groupEmail, memberKey: memberEmail });
+      return;
+    } catch (error) {
+      if (!this.isGoogleNotFound(error)) {
+        throw this.wrapDirectoryError(error, `Não foi possível consultar membro ${memberEmail} no grupo ${groupEmail}`);
+      }
+    }
+
+    try {
+      await directory.members.insert({
+        groupKey: groupEmail,
+        requestBody: {
+          email: memberEmail,
+          role: "MEMBER"
+        }
+      });
+    } catch (error) {
+      if (!this.isGoogleConflict(error)) {
+        throw this.wrapDirectoryError(error, `Não foi possível adicionar ${memberEmail} ao grupo ${groupEmail}`);
+      }
+    }
+  }
+
+  private async removeGroupMember(groupEmail: string, memberEmail: string): Promise<void> {
+    const directory = this.directory();
+
+    try {
+      await directory.members.delete({ groupKey: groupEmail, memberKey: memberEmail });
+    } catch (error) {
+      if (!this.isGoogleNotFound(error)) {
+        throw this.wrapDirectoryError(error, `Não foi possível remover ${memberEmail} do grupo ${groupEmail}`);
+      }
+    }
+  }
+
+  private groupEmail(teamName: string): string {
+    return `${slugify(teamName)}@${this.domain()}`;
   }
 
   private buildContactXml(contact: Contact, id?: string): string {
@@ -186,6 +318,24 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     }
 
     return process.env.GOOGLE_WORKSPACE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  }
+
+  private isGoogleNotFound(error: unknown): boolean {
+    return this.googleErrorCode(error) === 404;
+  }
+
+  private isGoogleConflict(error: unknown): boolean {
+    return this.googleErrorCode(error) === 409;
+  }
+
+  private googleErrorCode(error: unknown): number | undefined {
+    return (error as { code?: number; response?: { status?: number } }).code ?? (error as { response?: { status?: number } }).response?.status;
+  }
+
+  private wrapDirectoryError(error: unknown, fallbackMessage: string): AppError {
+    const data = (error as { response?: { data?: unknown } }).response?.data;
+    const message = typeof data === "string" ? data : JSON.stringify(data ?? fallbackMessage);
+    return new AppError(`${fallbackMessage}: ${message}`, 502);
   }
 
   private escapeXml(value: string): string {

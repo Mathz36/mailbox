@@ -7,3 +7,4 @@ dist/
 !frontend/.env.example
 *.log
 backend/src/database/*.json
+backend/*.json
