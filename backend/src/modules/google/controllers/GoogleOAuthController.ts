@@ -5,6 +5,13 @@ import { GoogleOAuthService } from "../services/GoogleOAuthService.js";
 
 export class GoogleOAuthController {
   async url(_request: Request, response: Response): Promise<Response> {
+    if (process.env.GOOGLE_CONTACTS_PROVIDER === "workspace") {
+      return response.json({
+        url: null,
+        message: "Modo Google Workspace usa conta de serviço e não precisa de OAuth pelo navegador."
+      });
+    }
+
     const url = new GoogleOAuthService().getAuthUrl();
     return response.json({ url });
   }
@@ -20,8 +27,26 @@ export class GoogleOAuthController {
   }
 
   async status(_request: Request, response: Response): Promise<Response> {
+    if (process.env.GOOGLE_CONTACTS_PROVIDER === "workspace") {
+      const connected = Boolean(
+        process.env.GOOGLE_WORKSPACE_DOMAIN &&
+          process.env.GOOGLE_WORKSPACE_ADMIN_EMAIL &&
+          process.env.GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL &&
+          (process.env.GOOGLE_WORKSPACE_PRIVATE_KEY || process.env.GOOGLE_WORKSPACE_PRIVATE_KEY_BASE64)
+      );
+
+      return response.json({
+        provider: "workspace",
+        connected,
+        domain: process.env.GOOGLE_WORKSPACE_DOMAIN ?? "dominio.com.br",
+        message: connected
+          ? "Google Workspace configurado para contatos compartilhados do domínio."
+          : "Configuração do Google Workspace incompleta no .env."
+      });
+    }
+
     const status = await new GoogleOAuthService().status();
-    return response.json(status);
+    return response.json({ provider: "oauth", ...status });
   }
 
   async disconnect(_request: Request, response: Response): Promise<Response> {

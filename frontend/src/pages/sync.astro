@@ -25,7 +25,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   <section class="panel mt-6 p-6">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-      <h2 class="font-semibold">Logs de sincronização</h2>
+        <h2 class="font-semibold">Logs de sincronização</h2>
         <p id="logSummary" class="mt-1 text-sm text-slate-500"></p>
       </div>
       <button id="reloadLogs" class="btn-secondary">Atualizar</button>
@@ -37,7 +37,7 @@ import AppLayout from "../layouts/AppLayout.astro";
         <input id="filterDate" class="input" type="date" />
       </label>
       <label class="space-y-1">
-          <span class="label">Ação</span>
+        <span class="label">Ação</span>
         <select id="filterAction" class="input">
           <option value="">Todas as ações</option>
           <option value="syncContact">Sincronizar contato</option>
@@ -81,6 +81,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   const feedback = document.querySelector("#syncFeedback");
   const pageInfo = document.querySelector("#pageInfo");
   const logSummary = document.querySelector("#logSummary");
+  const connectGoogle = document.querySelector("#connectGoogle");
   const syncButtons = [
     document.querySelector("#syncContacts"),
     document.querySelector("#syncTeams"),
@@ -177,9 +178,19 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   async function loadGoogleStatus() {
     const status = await api("/google/oauth/status");
+
+    if (status.provider === "workspace") {
+      document.querySelector("#googleStatus").textContent = status.connected
+        ? `Google Workspace conectado ao domínio ${status.domain}`
+        : status.message;
+      connectGoogle.classList.add("hidden");
+      return;
+    }
+
     document.querySelector("#googleStatus").textContent = status.connected
       ? `Conectado${status.updatedAt ? ` desde ${formatDate(status.updatedAt)}` : ""}`
       : "Não conectado";
+    connectGoogle.classList.remove("hidden");
   }
 
   async function run(path, message, activeButton) {
@@ -226,10 +237,10 @@ import AppLayout from "../layouts/AppLayout.astro";
     currentPage += 1;
     loadLogs().catch(console.error);
   });
-  document.querySelector("#connectGoogle").addEventListener("click", async () => {
+  connectGoogle.addEventListener("click", async () => {
     try {
       const { url } = await api("/google/oauth/url");
-      window.open(url, "_blank", "noopener,noreferrer");
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
     } catch (error) {
       showFeedback(error.message, false);
     }
