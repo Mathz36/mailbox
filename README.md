@@ -68,11 +68,11 @@ PORT=3333
 HOST=0.0.0.0
 
 AUTH_USERNAME=Admin
-AUTH_PASSWORD=SenhaForte123!
-AUTH_SESSION_SECRET=coloque-um-segredo-forte-aqui
+AUTH_PASSWORD=SenhaForte123!@#
+AUTH_SESSION_SECRET=sua-chave-secreta-muito-forte-aqui
 
-GOOGLE_WORKSPACE_DOMAIN=dominio.com.br
-GOOGLE_WORKSPACE_ADMIN_EMAIL=SenhaForte123!.com.br
+GOOGLE_WORKSPACE_DOMAIN=sua-empresa.com.br
+GOOGLE_WORKSPACE_ADMIN_EMAIL=admin@sua-empresa.com.br
 GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL=
 GOOGLE_WORKSPACE_PRIVATE_KEY=
 GOOGLE_WORKSPACE_PRIVATE_KEY_BASE64=
@@ -332,8 +332,9 @@ Formato esperado:
 
 ```csv
 codigo,nome,email,equipe
-231,Joao Silva,joao@dominio.com.br,Comercial
-232,Maria Souza,maria@dominio.com.br,Financeiro
+101,João Silva,joao.silva@empresa.com.br,Comercial
+102,Maria Souza,maria.souza@empresa.com.br,Financeiro
+103,Carlos Santos,carlos.santos@empresa.com.br,Operações
 ```
 
 Na importacao, se qualquer linha tiver erro, a lista antiga e mantida.
