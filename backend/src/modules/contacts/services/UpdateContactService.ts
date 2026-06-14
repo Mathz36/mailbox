@@ -23,7 +23,7 @@ export class UpdateContactService {
   async execute(id: string, input: UpdateContactInput) {
     const contact = await this.contactRepository.findById(id);
     if (!contact) {
-      throw new AppError("Contato não encontrado", 404);
+      throw new AppError("Contato nao encontrado", 404);
     }
 
     const previousContact = new Contact(contact);
@@ -31,20 +31,20 @@ export class UpdateContactService {
     const nextTeam = input.teamId ? await this.teamRepository.findById(input.teamId) : previousTeam;
 
     if (input.teamId && !nextTeam) {
-      throw new AppError("Equipe não encontrada", 404);
+      throw new AppError("Equipe nao encontrada", 404);
     }
 
     if (input.code) {
       const existing = await this.contactRepository.findByCode(input.code);
       if (existing && existing.id !== id) {
-        throw new AppError("Código do contato já existe", 409);
+        throw new AppError("Codigo do contato ja existe", 409);
       }
     }
 
     if (input.email) {
       const existing = await this.contactRepository.findByEmail(input.email);
       if (existing && existing.id !== id) {
-        throw new AppError("E-mail do contato já existe", 409);
+        throw new AppError("E-mail do contato ja existe", 409);
       }
     }
 

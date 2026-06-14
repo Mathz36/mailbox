@@ -12,7 +12,7 @@ const messageTranslations: Array<[RegExp, string]> = [
   [/^Synced contact (.+)$/i, "Contato $1 sincronizado"],
   [/^Added (.+) to Google label (.+)$/i, "Contato $1 adicionado ao marcador $2 no Google"],
   [/^Added (.+) to (.+)$/i, "Contato $1 adicionado ao marcador $2"],
-  [/^Contact (.+) is available in Google Contacts$/i, "Contato $1 disponível no Google Contatos"]
+  [/^Contact (.+) is available in Google Contacts$/i, "Contato $1 disponivel no Google Workspace"]
 ];
 
 export function translateSyncAction(action: string): string {

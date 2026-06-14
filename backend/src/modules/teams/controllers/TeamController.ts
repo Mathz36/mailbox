@@ -15,7 +15,7 @@ export class TeamController {
 
   async show(request: Request, response: Response): Promise<Response> {
     const team = await new TeamRepository().findById(request.params.id);
-    if (!team) throw new AppError("Equipe não encontrada", 404);
+    if (!team) throw new AppError("Equipe nao encontrada", 404);
     return response.json(team);
   }
 

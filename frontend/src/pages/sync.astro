@@ -6,10 +6,9 @@ import AppLayout from "../layouts/AppLayout.astro";
   <section class="panel mb-6 p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="font-semibold">Google Contatos</h2>
+        <h2 class="font-semibold">Google Workspace</h2>
         <p id="googleStatus" class="mt-1 text-sm text-slate-500">Verificando conexão...</p>
       </div>
-      <button id="connectGoogle" class="btn-primary">Conectar Google</button>
     </div>
   </section>
 
@@ -81,7 +80,6 @@ import AppLayout from "../layouts/AppLayout.astro";
   const feedback = document.querySelector("#syncFeedback");
   const pageInfo = document.querySelector("#pageInfo");
   const logSummary = document.querySelector("#logSummary");
-  const connectGoogle = document.querySelector("#connectGoogle");
   const syncButtons = [
     document.querySelector("#syncContacts"),
     document.querySelector("#syncTeams"),
@@ -97,7 +95,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   })[status] ?? status;
 
   async function api(path, options = {}) {
-    const response = await fetch(`${API}${path}`, options);
+    const response = await fetch(`${API}${path}`, { credentials: "include", ...options });
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
       throw new Error(error.message);
@@ -177,20 +175,10 @@ import AppLayout from "../layouts/AppLayout.astro";
   }
 
   async function loadGoogleStatus() {
-    const status = await api("/google/oauth/status");
-
-    if (status.provider === "workspace") {
-      document.querySelector("#googleStatus").textContent = status.connected
-        ? `Google Workspace conectado ao domínio ${status.domain}`
-        : status.message;
-      connectGoogle.classList.add("hidden");
-      return;
-    }
-
+    const status = await api("/google/workspace/status");
     document.querySelector("#googleStatus").textContent = status.connected
-      ? `Conectado${status.updatedAt ? ` desde ${formatDate(status.updatedAt)}` : ""}`
-      : "Não conectado";
-    connectGoogle.classList.remove("hidden");
+      ? `Google Workspace conectado ao domínio ${status.domain}`
+      : status.message;
   }
 
   async function run(path, message, activeButton) {
@@ -237,14 +225,5 @@ import AppLayout from "../layouts/AppLayout.astro";
     currentPage += 1;
     loadLogs().catch(console.error);
   });
-  connectGoogle.addEventListener("click", async () => {
-    try {
-      const { url } = await api("/google/oauth/url");
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      showFeedback(error.message, false);
-    }
-  });
-
   Promise.all([loadGoogleStatus(), loadLogs()]).catch(console.error);
 </script>

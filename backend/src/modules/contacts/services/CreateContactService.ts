@@ -21,7 +21,7 @@ export class CreateContactService {
     await this.ensureUnique(input.code, input.email);
 
     if (input.teamId && !(await this.teamRepository.findById(input.teamId))) {
-      throw new AppError("Equipe não encontrada", 404);
+      throw new AppError("Equipe nao encontrada", 404);
     }
 
     const contact = new Contact(input);
@@ -30,11 +30,11 @@ export class CreateContactService {
 
   private async ensureUnique(code: string, email: string): Promise<void> {
     if (await this.contactRepository.findByCode(code)) {
-      throw new AppError("Código do contato já existe", 409);
+      throw new AppError("Codigo do contato ja existe", 409);
     }
 
     if (await this.contactRepository.findByEmail(email)) {
-      throw new AppError("E-mail do contato já existe", 409);
+      throw new AppError("E-mail do contato ja existe", 409);
     }
   }
 }

@@ -1,12 +1,7 @@
 import { Router } from "express";
-import { GoogleOAuthController } from "../controllers/GoogleOAuthController.js";
+import { GoogleWorkspaceController } from "../controllers/GoogleWorkspaceController.js";
 
 export const googleRoutes = Router();
-const controller = new GoogleOAuthController();
+const controller = new GoogleWorkspaceController();
 
-googleRoutes.get("/oauth/url", (request, response, next) => controller.url(request, response).catch(next));
-googleRoutes.get("/oauth/callback", (request, response, next) => controller.callback(request, response).catch(next));
-googleRoutes.get("/oauth/status", (request, response, next) => controller.status(request, response).catch(next));
-googleRoutes.delete("/oauth/disconnect", (request, response, next) =>
-  controller.disconnect(request, response).catch(next)
-);
+googleRoutes.get("/workspace/status", (request, response, next) => controller.status(request, response).catch(next));

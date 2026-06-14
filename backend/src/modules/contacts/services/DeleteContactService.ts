@@ -13,7 +13,7 @@ export class DeleteContactService {
   async execute(id: string): Promise<void> {
     const contact = await this.contactRepository.findById(id);
     if (!contact) {
-      throw new AppError("Contato não encontrado", 404);
+      throw new AppError("Contato nao encontrado", 404);
     }
 
     if (contact.teamId) {

@@ -14,7 +14,7 @@ export class CreateTeamService {
   async execute(input: CreateTeamInput) {
     const slug = slugify(input.name);
     if (await this.teamRepository.findBySlug(slug)) {
-      throw new AppError("Equipe já existe", 409);
+      throw new AppError("Equipe ja existe", 409);
     }
 
     return this.teamRepository.save(new Team(input));

@@ -17,7 +17,7 @@ export class ContactController {
 
   async show(request: Request, response: Response): Promise<Response> {
     const contact = await new ContactRepository().findById(request.params.id);
-    if (!contact) throw new AppError("Contato não encontrado", 404);
+    if (!contact) throw new AppError("Contato nao encontrado", 404);
     return response.json(contact);
   }
 

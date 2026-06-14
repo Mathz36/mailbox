@@ -18,8 +18,8 @@ import AppLayout from "../layouts/AppLayout.astro";
     <div class="panel p-5">
       <h2 class="font-semibold">Formato aceito</h2>
       <pre class="mt-4 overflow-x-auto rounded-md bg-slate-950 p-4 text-sm text-white">codigo,nome,email,equipe
-231,Joao Silva,joao@gmail.com,Comercial
-232,Maria Souza,maria@gmail.com,Financeiro</pre>
+231,Joao Silva,joao@dominio.com.br,Comercial
+232,Maria Souza,maria@dominio.com.br,Financeiro</pre>
     </div>
   </section>
 
@@ -59,7 +59,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   }
 
   async function loadLogs() {
-    const response = await fetch(`${API}/imports/logs`);
+    const response = await fetch(`${API}/imports/logs`, { credentials: "include" });
     const data = await response.json();
     logs.innerHTML = data.map(renderLog).join("") || `<p class="text-sm text-slate-500">Nenhuma importação registrada.</p>`;
   }
@@ -74,6 +74,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
     const response = await fetch(`${API}/imports/contacts-csv`, {
       method: "POST",
+      credentials: "include",
       body
     });
 

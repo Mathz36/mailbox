@@ -1,9 +1,14 @@
-import "dotenv/config";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { config } from "dotenv";
 import { app } from "./app.js";
+
+const currentDir = dirname(fileURLToPath(import.meta.url));
+config({ path: resolve(currentDir, "..", ".env") });
 
 const port = Number(process.env.PORT ?? 3333);
 const host = process.env.HOST ?? "0.0.0.0";
 
 app.listen(port, host, () => {
-  console.log(`Carteira de Emails API running on http://${host}:${port}`);
+  console.log(`MAILBOX API running on http://${host}:${port}`);
 });

@@ -16,10 +16,10 @@ type ValidImportRow = {
 };
 
 const rowSchema = z.object({
-  codigo: z.string().trim().min(1, "Código é obrigatório"),
-  nome: z.string().trim().min(1, "Nome é obrigatório"),
-  email: z.string().trim().email("E-mail inválido"),
-  equipe: z.string().trim().min(1, "Equipe é obrigatória")
+  codigo: z.string().trim().min(1, "Codigo e obrigatorio"),
+  nome: z.string().trim().min(1, "Nome e obrigatorio"),
+  email: z.string().trim().email("E-mail invalido"),
+  equipe: z.string().trim().min(1, "Equipe e obrigatoria")
 });
 
 export class ImportContactsCsvService {
@@ -51,14 +51,14 @@ export class ImportContactsCsvService {
 
       const firstCodeLine = csvCodes.get(code);
       if (firstCodeLine) {
-        errors.push({ line, reason: `Código duplicado no CSV; primeira ocorrência na linha ${firstCodeLine}` });
+        errors.push({ line, reason: `Codigo duplicado no CSV; primeira ocorrencia na linha ${firstCodeLine}` });
         continue;
       }
       csvCodes.set(code, line);
 
       const firstEmailLine = csvEmails.get(email);
       if (firstEmailLine) {
-        errors.push({ line, reason: `E-mail duplicado no CSV; primeira ocorrência na linha ${firstEmailLine}` });
+        errors.push({ line, reason: `E-mail duplicado no CSV; primeira ocorrencia na linha ${firstEmailLine}` });
         continue;
       }
       csvEmails.set(email, line);

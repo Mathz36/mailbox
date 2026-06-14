@@ -21,7 +21,7 @@ import AppLayout from "../layouts/AppLayout.astro";
       <strong id="totalTeams" class="mt-2 block text-3xl">0</strong>
     </div>
     <div class="panel p-5">
-      <p class="text-sm text-slate-500">Última sincronização</p>
+      <p class="text-sm text-slate-500">A�ltima sincronizacao</p>
       <strong id="lastSync" class="mt-2 block text-sm">Nenhuma</strong>
     </div>
   </section>
@@ -32,7 +32,7 @@ import AppLayout from "../layouts/AppLayout.astro";
       <div id="recentContacts" class="mt-4 space-y-3"></div>
     </div>
     <div class="panel p-5">
-      <h2 class="font-semibold">Logs de sincronização</h2>
+      <h2 class="font-semibold">Logs de sincronizacao</h2>
       <div id="recentLogs" class="mt-4 space-y-3"></div>
     </div>
   </section>
@@ -45,9 +45,9 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   async function loadDashboard() {
     const [contacts, teams, syncLogsResponse] = await Promise.all([
-      fetch(`${API}/contacts`).then((response) => response.json()),
-      fetch(`${API}/teams`).then((response) => response.json()),
-      fetch(`${API}/sync/logs`).then((response) => response.json())
+      fetch(`${API}/contacts`, { credentials: "include" }).then((response) => response.json()),
+      fetch(`${API}/teams`, { credentials: "include" }).then((response) => response.json()),
+      fetch(`${API}/sync/logs`, { credentials: "include" }).then((response) => response.json())
     ]);
     const logs = Array.isArray(syncLogsResponse) ? syncLogsResponse : syncLogsResponse.items ?? [];
 
@@ -71,7 +71,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <p class="font-medium">${log.message}</p>
           <p class="text-sm text-slate-500">${formatDate(log.createdAt)}</p>
         </div>
-      `).join("") || `<p class="text-sm text-slate-500">Nenhuma sincronização registrada.</p>`;
+      `).join("") || `<p class="text-sm text-slate-500">Nenhuma sincronizacao registrada.</p>`;
   }
 
   loadDashboard().catch(console.error);

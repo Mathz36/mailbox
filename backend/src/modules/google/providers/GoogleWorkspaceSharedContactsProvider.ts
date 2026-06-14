@@ -76,7 +76,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       }
     });
 
-    await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluído do Workspace`, {
+    await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluido do Workspace`, {
       contactId: contact.id,
       email: contact.email,
       domain: this.domain()
@@ -95,7 +95,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
   async addContactToLabel(contact: Contact, labelName: string): Promise<void> {
     if (labelName === "Everyone") {
-      await this.log("addContactToLabel", `Contato ${contact.displayName} disponível no diretório compartilhado`, {
+      await this.log("addContactToLabel", `Contato ${contact.displayName} disponivel no diretorio compartilhado`, {
         contactId: contact.id,
         email: contact.email,
         domain: this.domain()
@@ -161,7 +161,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     const token = await this.googleAuth([domainSharedContactsScope]).getAccessToken();
 
     if (!token.token) {
-      throw new AppError("Não foi possível obter token da conta de serviço do Workspace", 502);
+      throw new AppError("Nao foi possivel obter token da conta de servico do Workspace", 502);
     }
 
     return token.token;
@@ -177,7 +177,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     const privateKey = this.privateKey();
 
     if (!serviceAccountEmail || !adminEmail || !privateKey) {
-      throw new AppError("Configuração do Google Workspace incompleta no .env", 500);
+      throw new AppError("Configuracao do Google Workspace incompleta no .env", 500);
     }
 
     return new google.auth.JWT({
@@ -197,7 +197,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       return groupEmail;
     } catch (error) {
       if (!this.isGoogleNotFound(error)) {
-        throw this.wrapDirectoryError(error, `Não foi possível consultar o grupo ${groupEmail}`);
+        throw this.wrapDirectoryError(error, `Nao foi possivel consultar o grupo ${groupEmail}`);
       }
     }
 
@@ -206,12 +206,12 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
         requestBody: {
           email: groupEmail,
           name: teamName,
-          description: `Grupo sincronizado pela Carteira de Emails para a equipe ${teamName}`
+          description: `Grupo sincronizado pelo MAILBOX para a equipe ${teamName}`
         }
       });
     } catch (error) {
       if (!this.isGoogleConflict(error)) {
-        throw this.wrapDirectoryError(error, `Não foi possível criar o grupo ${groupEmail}`);
+        throw this.wrapDirectoryError(error, `Nao foi possivel criar o grupo ${groupEmail}`);
       }
     }
 
@@ -226,7 +226,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       return;
     } catch (error) {
       if (!this.isGoogleNotFound(error)) {
-        throw this.wrapDirectoryError(error, `Não foi possível consultar membro ${memberEmail} no grupo ${groupEmail}`);
+        throw this.wrapDirectoryError(error, `Nao foi possivel consultar membro ${memberEmail} no grupo ${groupEmail}`);
       }
     }
 
@@ -240,7 +240,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       });
     } catch (error) {
       if (!this.isGoogleConflict(error)) {
-        throw this.wrapDirectoryError(error, `Não foi possível adicionar ${memberEmail} ao grupo ${groupEmail}`);
+        throw this.wrapDirectoryError(error, `Nao foi possivel adicionar ${memberEmail} ao grupo ${groupEmail}`);
       }
     }
   }
@@ -252,7 +252,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       await directory.members.delete({ groupKey: groupEmail, memberKey: memberEmail });
     } catch (error) {
       if (!this.isGoogleNotFound(error)) {
-        throw this.wrapDirectoryError(error, `Não foi possível remover ${memberEmail} do grupo ${groupEmail}`);
+        throw this.wrapDirectoryError(error, `Nao foi possivel remover ${memberEmail} do grupo ${groupEmail}`);
       }
     }
   }
@@ -274,7 +274,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     <gd:givenName>${fullName}</gd:givenName>
     <gd:fullName>${fullName}</gd:fullName>
   </gd:name>
-  <atom:content type="text">Sincronizado pela Carteira de Emails</atom:content>
+  <atom:content type="text">Sincronizado pelo MAILBOX</atom:content>
   <gd:email rel="http://schemas.google.com/g/2005#work" primary="true" address="${email}" displayName="${fullName}" />
 </atom:entry>`;
   }

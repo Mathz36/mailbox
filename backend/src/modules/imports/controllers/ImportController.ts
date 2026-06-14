@@ -8,7 +8,7 @@ export class ImportController {
     const content = request.file?.buffer.toString("utf8") ?? request.body?.csv;
 
     if (!content) {
-      throw new AppError("Envie um arquivo CSV ou o campo csv no corpo da requisição", 400);
+      throw new AppError("Envie um arquivo CSV ou o campo csv no corpo da requisicao", 400);
     }
 
     const log = await new ImportContactsCsvService().execute(content);

@@ -1,12 +1,12 @@
-# Carteira de Emails
+# MAILBOX
 
-Sistema web para gerenciar contatos, equipes, importação CSV e sincronização com Google Contatos.
+Sistema web para gerenciar contatos, equipes, importação CSV e sincronização com Google Workspace.
 
 ## Stack
 
 - Backend: Node.js, Express, TypeScript, Zod e arquivos JSON locais
 - Frontend: Astro, TypeScript e Tailwind CSS
-- Integração Google: OAuth + Google People API
+- Integração Google: Google Workspace Shared Contacts e Admin SDK via conta de serviço
 
 ## Como rodar
 
@@ -39,16 +39,10 @@ Backend:
 
 ```env
 PORT=3333
-GOOGLE_CONTACTS_PROVIDER=oauth
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-GOOGLE_REDIRECT_URI=http://localhost:3333/api/google/oauth/callback
-```
-
-Para sincronizar contatos compartilhados em um Google Workspace, use:
-
-```env
-GOOGLE_CONTACTS_PROVIDER=workspace
+HOST=0.0.0.0
+AUTH_USERNAME=Admin
+AUTH_PASSWORD=SenhaForte123!
+AUTH_SESSION_SECRET=
 GOOGLE_WORKSPACE_DOMAIN=dominio.com.br
 GOOGLE_WORKSPACE_ADMIN_EMAIL=SenhaForte123!.com.br
 GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL=
@@ -62,10 +56,12 @@ Configuração Google Workspace necessária:
 1. Criar uma Service Account no Google Cloud.
 2. Ativar Domain-wide delegation nessa Service Account.
 3. No Admin Console do Workspace, autorizar o Client ID da Service Account.
-4. Usar o escopo:
+4. Usar os escopos:
 
 ```txt
 https://www.google.com/m8/feeds
+https://www.googleapis.com/auth/admin.directory.group
+https://www.googleapis.com/auth/admin.directory.group.member
 ```
 
 5. Ativar a Domain Shared Contacts API no Admin Console.
@@ -80,7 +76,7 @@ PUBLIC_API_URL=http://localhost:3333/api
 
 Os arquivos JSON de runtime ficam em `backend/src/database`.
 
-Eles são ignorados pelo Git para não versionar contatos, logs ou tokens reais. A aplicação cria os arquivos automaticamente quando necessário.
+Eles são ignorados pelo Git para não versionar contatos ou logs reais. A aplicação cria os arquivos automaticamente quando necessário.
 
 ## CSV
 
@@ -88,8 +84,10 @@ Formato esperado:
 
 ```csv
 codigo,nome,email,equipe
-231,Joao Silva,joao@gmail.com,Comercial
-232,Maria Souza,maria@gmail.com,Financeiro
+231,Joao Silva,joao@dominio.com.br,Comercial
+232,Maria Souza,maria@dominio.com.br,Financeiro
 ```
 
 Na importação, se qualquer linha tiver erro, a lista antiga é mantida.
+
+

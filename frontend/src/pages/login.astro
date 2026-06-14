@@ -1,0 +1,97 @@
+---
+import "../styles/global.css";
+import mailboxLogo from "../assets/mailbox-logo.svg";
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Login | MAILBOX</title>
+  </head>
+  <body>
+    <main class="flex min-h-screen items-center justify-center bg-brand-50 px-4 py-10">
+      <section class="w-full max-w-sm rounded-lg border border-brand-100 bg-white p-6 shadow-sm shadow-brand-100/60">
+        <div class="mb-6 flex flex-col items-center text-center">
+          <img src={mailboxLogo.src} alt="MAILBOX" class="h-14 w-14" />
+          <p class="mt-4 text-sm font-bold tracking-wide text-brand-600">MAILBOX</p>
+        </div>
+
+        <h1 class="mb-8 text-left text-2xl font-bold text-brand-900">Entrar</h1>
+
+        <form id="loginForm" class="space-y-4">
+          <label class="block space-y-1">
+            <span class="label">Usuário</span>
+            <input id="username" class="input" autocomplete="username" required />
+          </label>
+          <label class="block space-y-1">
+            <span class="label">Senha</span>
+            <div class="flex gap-2">
+              <input id="password" class="input" type="password" autocomplete="current-password" required />
+              <button id="togglePassword" class="btn-secondary shrink-0 px-3" type="button">Ver</button>
+            </div>
+          </label>
+          <button id="loginButton" class="btn-primary w-full">Entrar</button>
+        </form>
+
+        <p id="loginError" class="mt-4 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+      </section>
+    </main>
+
+    <script>
+      const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
+      const form = document.querySelector("#loginForm");
+      const loginButton = document.querySelector("#loginButton");
+      const loginError = document.querySelector("#loginError");
+      const passwordInput = document.querySelector("#password");
+      const togglePassword = document.querySelector("#togglePassword");
+
+      fetch(`${API}/auth/me`, { credentials: "include" })
+        .then((response) => {
+          if (response.ok) window.location.href = "/";
+        })
+        .catch(() => {});
+
+      togglePassword?.addEventListener("click", () => {
+        const isPassword = passwordInput.type === "password";
+        passwordInput.type = isPassword ? "text" : "password";
+        togglePassword.textContent = isPassword ? "Ocultar" : "Ver";
+      });
+
+      form?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        loginError?.classList.add("hidden");
+        loginButton.disabled = true;
+        loginButton.textContent = "Entrando...";
+
+        try {
+          const response = await fetch(`${API}/auth/login`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: document.querySelector("#username").value,
+              password: document.querySelector("#password").value
+            })
+          });
+          const data = await response.json().catch(() => ({}));
+
+          if (!response.ok) {
+            throw new Error(data.message ?? "Não foi possível entrar.");
+          }
+
+          window.location.href = "/";
+        } catch (error) {
+          loginButton.disabled = false;
+          loginButton.textContent = "Entrar";
+          if (loginError) {
+            loginError.textContent = error.message;
+            loginError.classList.remove("hidden");
+          }
+        }
+      });
+    </script>
+  </body>
+</html>

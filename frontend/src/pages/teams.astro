@@ -25,7 +25,7 @@ import AppLayout from "../layouts/AppLayout.astro";
             <th class="th">Slug</th>
             <th class="th">Status</th>
             <th class="th">Contatos</th>
-            <th class="th">Ações</th>
+            <th class="th">Acoes</th>
           </tr>
         </thead>
         <tbody id="teamsTable"></tbody>
@@ -45,6 +45,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   async function api(path, options = {}) {
     const response = await fetch(`${API}${path}`, {
       headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
+      credentials: "include",
       ...options
     });
     if (!response.ok) {

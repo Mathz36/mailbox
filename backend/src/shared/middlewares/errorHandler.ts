@@ -12,7 +12,7 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
 
   if (error instanceof ZodError) {
     return response.status(400).json({
-      message: "Erro de validação",
+      message: "Erro de validacao",
       details: error.flatten()
     });
   }

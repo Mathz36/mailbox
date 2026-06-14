@@ -10,12 +10,12 @@ export class DeleteTeamService {
 
   async execute(id: string): Promise<void> {
     if (!(await this.teamRepository.findById(id))) {
-      throw new AppError("Equipe não encontrada", 404);
+      throw new AppError("Equipe nao encontrada", 404);
     }
 
     const contacts = await this.contactRepository.findAll();
     if (contacts.some((contact) => contact.teamId === id)) {
-      throw new AppError("Não é possível excluir uma equipe com contatos vinculados", 409);
+      throw new AppError("Nao e possivel excluir uma equipe com contatos vinculados", 409);
     }
 
     await this.teamRepository.delete(id);
