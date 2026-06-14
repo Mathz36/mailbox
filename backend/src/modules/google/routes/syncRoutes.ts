@@ -9,3 +9,4 @@ syncRoutes.post("/contacts", (request, response, next) => controller.contacts(re
 syncRoutes.post("/teams", (request, response, next) => controller.teams(request, response).catch(next));
 syncRoutes.post("/all", (request, response, next) => controller.all(request, response).catch(next));
 syncRoutes.get("/logs", (request, response, next) => controller.logs(request, response).catch(next));
+syncRoutes.delete("/logs", (request, response, next) => controller.clearLogs(request, response).catch(next));

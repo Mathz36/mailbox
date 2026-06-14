@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { SyncAllContactsService } from "../services/SyncAllContactsService.js";
 import { SyncContactService } from "../services/SyncContactService.js";
 import { SyncTeamLabelsService } from "../services/SyncTeamLabelsService.js";
+import { ClearSyncLogsService } from "../../sync/services/ClearSyncLogsService.js";
 import { ListSyncLogsService } from "../../sync/services/ListSyncLogsService.js";
 import { listSyncLogsSchema } from "../../sync/schemas/syncLogSchemas.js";
 
@@ -31,5 +32,10 @@ export class SyncController {
     const filters = listSyncLogsSchema.parse(request.query);
     const result = await new ListSyncLogsService().execute(filters);
     return response.json(result);
+  }
+
+  async clearLogs(_request: Request, response: Response): Promise<Response> {
+    await new ClearSyncLogsService().execute();
+    return response.status(204).send();
   }
 }

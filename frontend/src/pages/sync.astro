@@ -27,7 +27,10 @@ import AppLayout from "../layouts/AppLayout.astro";
         <h2 class="font-semibold">Logs de sincronização</h2>
         <p id="logSummary" class="mt-1 text-sm text-slate-500"></p>
       </div>
-      <button id="reloadLogs" class="btn-secondary">Atualizar</button>
+      <div class="flex gap-2">
+        <button id="reloadLogs" class="btn-secondary">Atualizar</button>
+        <button id="clearLogs" class="btn-danger">Limpar logs</button>
+      </div>
     </div>
 
     <div class="mt-5 grid gap-3 lg:grid-cols-[180px_1fr_180px_150px]">
@@ -80,6 +83,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   const feedback = document.querySelector("#syncFeedback");
   const pageInfo = document.querySelector("#pageInfo");
   const logSummary = document.querySelector("#logSummary");
+  const clearLogsButton = document.querySelector("#clearLogs");
   const syncButtons = [
     document.querySelector("#syncContacts"),
     document.querySelector("#syncTeams"),
@@ -100,7 +104,7 @@ import AppLayout from "../layouts/AppLayout.astro";
       const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
       throw new Error(error.message);
     }
-    return response.json();
+    return response.status === 204 ? null : response.json();
   }
 
   function showFeedback(message, ok = true) {
@@ -201,6 +205,25 @@ import AppLayout from "../layouts/AppLayout.astro";
     loadLogs().catch(console.error);
   }
 
+  async function clearLogs() {
+    if (!confirm("Limpar todos os logs de sincronização?")) return;
+
+    clearLogsButton.disabled = true;
+    clearLogsButton.textContent = "Limpando...";
+
+    try {
+      await api("/sync/logs", { method: "DELETE" });
+      currentPage = 1;
+      showFeedback("Logs limpos.");
+      await loadLogs();
+    } catch (error) {
+      showFeedback(error.message, false);
+    } finally {
+      clearLogsButton.disabled = false;
+      clearLogsButton.textContent = "Limpar logs";
+    }
+  }
+
   document.querySelector("#syncContacts").addEventListener("click", (event) =>
     run("/sync/contacts", "Contatos sincronizados.", event.currentTarget)
   );
@@ -211,6 +234,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     run("/sync/all", "Sincronização completa executada.", event.currentTarget)
   );
   document.querySelector("#reloadLogs").addEventListener("click", loadLogs);
+  clearLogsButton.addEventListener("click", clearLogs);
   document.querySelector("#filterDate").addEventListener("change", resetAndLoadLogs);
   document.querySelector("#filterAction").addEventListener("change", resetAndLoadLogs);
   document.querySelector("#filterStatus").addEventListener("change", resetAndLoadLogs);

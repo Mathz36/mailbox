@@ -19,4 +19,8 @@ export class SyncLogRepository {
     await this.database.write(logs);
     return log;
   }
+
+  async clear(): Promise<void> {
+    await this.database.write([]);
+  }
 }
