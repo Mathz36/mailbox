@@ -76,7 +76,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <script>
   // @ts-nocheck
-  const API = import.meta.env.PUBLIC_API_URL ?? "http://localhost:3333/api";
+  const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
   const logs = document.querySelector("#logs");
   const feedback = document.querySelector("#syncFeedback");
   const pageInfo = document.querySelector("#pageInfo");

@@ -39,7 +39,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  const API = import.meta.env.PUBLIC_API_URL ?? "http://localhost:3333/api";
+  const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
 
   const formatDate = (value) => (value ? new Date(value).toLocaleString("pt-BR") : "Nenhuma");
 

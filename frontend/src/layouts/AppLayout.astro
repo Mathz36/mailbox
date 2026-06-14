@@ -58,7 +58,8 @@ const currentPath = Astro.url.pathname;
     </div>
     <script>
       const apiStatus = document.querySelector("#apiStatus");
-      fetch(`${import.meta.env.PUBLIC_API_URL ?? "http://localhost:3333/api"}/health`)
+      const apiUrl = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
+      fetch(`${apiUrl}/health`)
         .then(() => {
           if (apiStatus) apiStatus.textContent = "API online";
           apiStatus?.classList.add("bg-brand-100", "text-brand-700");
