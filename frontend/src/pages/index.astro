@@ -41,7 +41,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 <script>
   const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
 
-  const formatDate = (value) => (value ? new Date(value).toLocaleString("pt-BR") : "Nenhuma");
+  const formatDate = (value: string | null | undefined): string => (value ? new Date(value).toLocaleString("pt-BR") : "Nenhuma");
 
   async function loadDashboard() {
     const [contacts, teams, syncLogsResponse] = await Promise.all([
@@ -49,29 +49,48 @@ import AppLayout from "../layouts/AppLayout.astro";
       fetch(`${API}/teams`, { credentials: "include" }).then((response) => response.json()),
       fetch(`${API}/sync/logs`, { credentials: "include" }).then((response) => response.json())
     ]);
-    const logs = Array.isArray(syncLogsResponse) ? syncLogsResponse : syncLogsResponse.items ?? [];
+    
+    const contactsList = Array.isArray(contacts) ? contacts : [];
+    const teamsList = Array.isArray(teams) ? teams : [];
+    const logs = Array.isArray(syncLogsResponse) ? syncLogsResponse : (syncLogsResponse?.items ?? []);
 
-    document.querySelector("#totalContacts").textContent = contacts.length;
-    document.querySelector("#activeContacts").textContent = contacts.filter((contact) => contact.active).length;
-    document.querySelector("#inactiveContacts").textContent = contacts.filter((contact) => !contact.active).length;
-    document.querySelector("#totalTeams").textContent = teams.length;
-    document.querySelector("#lastSync").textContent = formatDate(logs[0]?.createdAt);
+    const activeCount = contactsList.filter((contact) => contact?.active).length;
+    const inactiveCount = contactsList.filter((contact) => !contact?.active).length;
 
-    document.querySelector("#recentContacts").innerHTML =
-      contacts.slice(0, 5).map((contact) => `
+    const setTextContent = (selector: string, value: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.textContent = value;
+    };
+
+    const setInnerHTML = (selector: string, value: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.innerHTML = value;
+    };
+
+    setTextContent("#totalContacts", String(contactsList.length));
+    setTextContent("#activeContacts", String(activeCount));
+    setTextContent("#inactiveContacts", String(inactiveCount));
+    setTextContent("#totalTeams", String(teamsList.length));
+    setTextContent("#lastSync", formatDate(logs?.[0]?.createdAt));
+
+    const recentContactsHTML =
+      contactsList.slice(0, 5).map((contact: any) => `
         <div class="rounded-md border border-slate-100 p-3">
-          <p class="font-medium">${contact.displayName}</p>
-          <p class="text-sm text-slate-500">${contact.email}</p>
+          <p class="font-medium">${contact?.displayName || "Sem nome"}</p>
+          <p class="text-sm text-slate-500">${contact?.email || "Sem email"}</p>
         </div>
       `).join("") || `<p class="text-sm text-slate-500">Nenhum contato cadastrado.</p>`;
 
-    document.querySelector("#recentLogs").innerHTML =
-      logs.slice(0, 5).map((log) => `
+    const recentLogsHTML =
+      logs.slice(0, 5).map((log: any) => `
         <div class="rounded-md border border-slate-100 p-3">
-          <p class="font-medium">${log.message}</p>
-          <p class="text-sm text-slate-500">${formatDate(log.createdAt)}</p>
+          <p class="font-medium">${log?.message || "Sincronização"}</p>
+          <p class="text-sm text-slate-500">${formatDate(log?.createdAt)}</p>
         </div>
       `).join("") || `<p class="text-sm text-slate-500">Nenhuma sincronizacao registrada.</p>`;
+
+    setInnerHTML("#recentContacts", recentContactsHTML);
+    setInnerHTML("#recentLogs", recentLogsHTML);
   }
 
   loadDashboard().catch(console.error);
