@@ -12,7 +12,8 @@ export class SyncTeamLabelsService {
     const activeTeams = teams.filter((team) => team.active);
 
     for (const team of activeTeams) {
-      team.update({ googleLabelName: team.googleLabelName ?? team.name });
+      // Sincroniza o nome do grupo no Google Workspace (usa googleGroupName ou nome da equipe)
+      team.update({ googleGroupName: team.googleGroupName ?? team.name });
       await this.provider.syncTeamLabel(team);
       await this.teamRepository.update(team);
     }

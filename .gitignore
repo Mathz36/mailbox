@@ -3,6 +3,8 @@ dist/
 .astro/
 .env
 .env.*
+backend/.env
+frontend/.env
 !backend/.env.example
 !frontend/.env.example
 *.log

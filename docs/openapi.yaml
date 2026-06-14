@@ -1,0 +1,704 @@
+openapi: 3.0.3
+info:
+  title: MAILBOX API
+  version: 1.0.0
+  description: API para login local, gestao de contatos/equipes, importacao CSV e sincronizacao com Google Workspace.
+servers:
+  - url: /api
+    description: Mesmo host usado para acessar a documentacao
+tags:
+  - name: Health
+  - name: Auth
+  - name: Contacts
+  - name: Teams
+    description: Agrupam contatos e sincronizam com Grupos do Google Workspace (não com labels tradicionais)
+  - name: Imports
+  - name: Google Workspace
+  - name: Sync
+security:
+  - sessionCookie: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Verifica se a API esta online.
+      security: []
+      responses:
+        "200":
+          description: API online.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Autentica com usuario e senha locais.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login realizado. Define o cookie de sessao.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Cookie HttpOnly `mailbox_session`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Retorna o usuario autenticado.
+      responses:
+        "200":
+          description: Usuario autenticado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Encerra a sessao atual.
+      responses:
+        "204":
+          description: Sessao encerrada.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /contacts:
+    get:
+      tags: [Contacts]
+      summary: Lista contatos.
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+          description: Busca por codigo, nome ou e-mail.
+        - in: query
+          name: teamId
+          schema:
+            type: string
+        - in: query
+          name: active
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista de contatos.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contact"
+    post:
+      tags: [Contacts]
+      summary: Cria contato.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactInput"
+      responses:
+        "201":
+          description: Contato criado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /contacts/export/csv:
+    get:
+      tags: [Contacts]
+      summary: Exporta contatos em CSV.
+      responses:
+        "200":
+          description: Arquivo CSV.
+          content:
+            text/csv:
+              schema:
+                type: string
+  /contacts/{id}:
+    get:
+      tags: [Contacts]
+      summary: Busca contato por ID.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Contato encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Contacts]
+      summary: Atualiza contato.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactUpdate"
+      responses:
+        "200":
+          description: Contato atualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Contacts]
+      summary: Remove contato.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Contato removido.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /contacts/{id}/deactivate:
+    patch:
+      tags: [Contacts]
+      summary: Desativa contato.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Contato desativado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /teams:
+    get:
+      tags: [Teams]
+      summary: Lista equipes.
+      description: Retorna todas as equipes cadastradas com contagem de contatos em cada uma.
+      responses:
+        "200":
+          description: Lista de equipes com suas informações de sincronização no Google Workspace.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/Team"
+                    - type: object
+                      properties:
+                        contactsCount:
+                          type: integer
+                          example: 4
+    post:
+      tags: [Teams]
+      summary: Cria equipe.
+      description: Cria uma nova equipe que será sincronizada automaticamente com os Grupos do Google Workspace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamInput"
+      responses:
+        "201":
+          description: Equipe criada e sincronizada com Google Workspace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /teams/{id}:
+    get:
+      tags: [Teams]
+      summary: Busca equipe por ID.
+      description: Retorna os detalhes de uma equipe, incluindo seu grupo no Google Workspace.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Equipe encontrada com suas informações de sincronização no Google Workspace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Teams]
+      summary: Atualiza equipe.
+      description: Atualiza os dados de uma equipe. Alterações no nome serão sincronizadas com o Grupo do Google Workspace.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamUpdate"
+      responses:
+        "200":
+          description: Equipe atualizada e sincronizada com Google Workspace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Teams]
+      summary: Remove equipe.
+      description: Remove uma equipe. Não é possível deletar equipes que possuem contatos vinculados.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Equipe removida do sistema e do Google Workspace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Equipe com contatos não pode ser deletada. Remova os contatos primeiro.
+  /imports/contacts-csv:
+    post:
+      tags: [Imports]
+      summary: Importa contatos por CSV.
+      description: Aceita multipart com campo `file` ou JSON com campo `csv`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                  example: "codigo,nome,email,equipe\n231,Joao Silva,joao@dominio.com.br,Comercial"
+      responses:
+        "201":
+          description: Resultado da importacao.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportLog"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /imports/logs:
+    get:
+      tags: [Imports]
+      summary: Lista logs de importacao.
+      responses:
+        "200":
+          description: Logs de importacao.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImportLog"
+  /google/workspace/status:
+    get:
+      tags: [Google Workspace]
+      summary: Verifica configuracao do Google Workspace.
+      responses:
+        "200":
+          description: Status do Workspace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceStatus"
+  /sync/contact/{id}:
+    post:
+      tags: [Sync]
+      summary: Sincroniza um contato.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Contato sincronizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /sync/contacts:
+    post:
+      tags: [Sync]
+      summary: Sincroniza todos os contatos ativos.
+      responses:
+        "200":
+          description: Contatos sincronizados.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contact"
+  /sync/teams:
+    post:
+      tags: [Sync]
+      summary: Sincroniza equipes/marcadores.
+      responses:
+        "200":
+          description: Equipes sincronizadas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Team"
+  /sync/all:
+    post:
+      tags: [Sync]
+      summary: Sincroniza equipes e contatos.
+      responses:
+        "200":
+          description: Sincronizacao completa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  labels:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Team"
+                  contacts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Contact"
+  /sync/logs:
+    get:
+      tags: [Sync]
+      summary: Lista logs de sincronizacao paginados.
+      parameters:
+        - in: query
+          name: date
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+          example: "2026-06-14"
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [success, error]
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Logs de sincronizacao.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncLogPage"
+    delete:
+      tags: [Sync]
+      summary: Limpa todos os logs de sincronizacao.
+      responses:
+        "204":
+          description: Logs removidos.
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: mailbox_session
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+      example: "1718370000000abc123"
+  responses:
+    BadRequest:
+      description: Requisicao invalida.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Sessao ausente, invalida ou expirada.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Recurso nao encontrado.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflito de dados.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: Admin
+        password:
+          type: string
+          format: password
+          example: SenhaForte123!
+    AuthUserResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            username:
+              type: string
+              example: Admin
+    ContactInput:
+      type: object
+      required: [code, name, email]
+      properties:
+        code:
+          type: string
+          example: "231"
+        name:
+          type: string
+          example: Joao Silva
+        email:
+          type: string
+          format: email
+          example: joao@dominio.com.br
+        teamId:
+          type: string
+        active:
+          type: boolean
+          default: true
+    ContactUpdate:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        teamId:
+          type: string
+        active:
+          type: boolean
+    Contact:
+      allOf:
+        - $ref: "#/components/schemas/ContactInput"
+        - type: object
+          required: [id, displayName, active, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+            displayName:
+              type: string
+              example: "231 - Joao Silva"
+            googleResourceName:
+              type: string
+            lastSyncedAt:
+              type: string
+              format: date-time
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    TeamInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: Comercial
+        active:
+          type: boolean
+          default: true
+    TeamUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        active:
+          type: boolean
+    Team:
+      allOf:
+        - $ref: "#/components/schemas/TeamInput"
+        - type: object
+          required: [id, slug, active, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+            slug:
+              type: string
+              example: comercial
+            googleGroupName:
+              type: string
+              description: Nome do grupo no Google Workspace (sincronizado com Google Workspace Groups, não com labels)
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    ImportError:
+      type: object
+      required: [line, reason]
+      properties:
+        line:
+          type: integer
+          example: 2
+        reason:
+          type: string
+          example: E-mail invalido
+    ImportLog:
+      type: object
+      required: [id, totalRows, imported, errors, createdAt]
+      properties:
+        id:
+          type: string
+        totalRows:
+          type: integer
+        imported:
+          type: integer
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportError"
+        createdAt:
+          type: string
+          format: date-time
+    SyncLog:
+      type: object
+      required: [id, action, status, message, createdAt]
+      properties:
+        id:
+          type: string
+        action:
+          type: string
+          example: syncContact
+        actionLabel:
+          type: string
+          example: Sincronizar contato
+        status:
+          type: string
+          enum: [success, error]
+        message:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+    SyncLogPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncLog"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+    WorkspaceStatus:
+      type: object
+      properties:
+        provider:
+          type: string
+          example: workspace
+        connected:
+          type: boolean
+        domain:
+          type: string
+          nullable: true
+          example: dominio.com.br
+        message:
+          type: string
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+        details:
+          nullable: true

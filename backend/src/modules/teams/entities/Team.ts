@@ -6,7 +6,8 @@ export type TeamProps = {
   name: string;
   slug?: string;
   active?: boolean;
-  googleLabelName?: string;
+  /** Nome do grupo no Google Workspace (usado para sincronização de grupos, não labels) */
+  googleGroupName?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -16,7 +17,8 @@ export class Team {
   name: string;
   slug: string;
   active: boolean;
-  googleLabelName?: string;
+  /** Nome do grupo no Google Workspace (sincronizado com Google Workspace Groups) */
+  googleGroupName?: string;
   createdAt: string;
   updatedAt: string;
 
@@ -27,7 +29,7 @@ export class Team {
     this.name = props.name.trim();
     this.slug = slugify(props.name);
     this.active = props.active ?? true;
-    this.googleLabelName = props.googleLabelName;
+    this.googleGroupName = props.googleGroupName;
     this.createdAt = props.createdAt ?? now;
     this.updatedAt = props.updatedAt ?? now;
   }
@@ -39,7 +41,7 @@ export class Team {
     }
 
     if (props.active !== undefined) this.active = props.active;
-    if (props.googleLabelName !== undefined) this.googleLabelName = props.googleLabelName;
+    if (props.googleGroupName !== undefined) this.googleGroupName = props.googleGroupName;
     this.updatedAt = new Date().toISOString();
   }
 }

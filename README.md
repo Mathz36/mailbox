@@ -280,7 +280,39 @@ https://www.googleapis.com/auth/admin.directory.group
 https://www.googleapis.com/auth/admin.directory.group.member
 ```
 
+Os dois ultimos escopos sao necessarios para sincronizar equipes com Grupos do Google Workspace.
+
 5. Ativar a Domain Shared Contacts API no Admin Console.
+
+## Documentacao da API
+
+A especificacao OpenAPI esta em:
+
+```txt
+docs/openapi.yaml
+```
+
+Ela documenta rotas, parametros, payloads, respostas e autenticacao por cookie `mailbox_session`.
+
+Com o backend rodando, a documentacao tambem fica online em Swagger UI:
+
+```txt
+http://localhost:3333/api/docs
+```
+
+Na rede local:
+
+```txt
+http://IP_DA_MAQUINA:3333/api/docs
+```
+
+O arquivo OpenAPI tambem pode ser acessado por URL:
+
+```txt
+http://localhost:3333/api/docs/openapi.yaml
+```
+
+No `docs/openapi.yaml`, o servidor esta configurado como `/api`. Isso faz a documentacao usar automaticamente o mesmo host/IP/dominio pelo qual ela foi aberta, evitando atualizar IP manualmente dentro da especificacao.
 
 ## Banco local
 
@@ -305,6 +337,21 @@ codigo,nome,email,equipe
 ```
 
 Na importacao, se qualquer linha tiver erro, a lista antiga e mantida.
+
+## Equipes
+
+Equipes agrupam contatos e sincronizam com **Grupos do Google Workspace**.
+
+**Importante**: Equipes criam **Grupos** (Groups) no Google Workspace, não labels tradicionais de contatos.
+
+Quando você cria uma equipe:
+1. Um grupo é criado automaticamente no Google Workspace com o nome da equipe (ex: `equipe-vendas@seu-dominio.com.br`)
+2. Contatos vinculados à equipe são automaticamente adicionados ao grupo
+3. Remover contatos da equipe os remove do grupo no Google Workspace
+
+**Restrições**:
+- Não é possível deletar uma equipe que possui contatos vinculados
+- Alterações no nome da equipe atualizam o grupo no Google Workspace automaticamente
 
 ## Build
 

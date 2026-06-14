@@ -1,0 +1,107 @@
+---
+import "../styles/global.css";
+import mailboxLogo from "../assets/mailbox-logo.svg";
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Documentação | MAILBOX</title>
+  </head>
+  <body>
+    <main class="min-h-screen bg-brand-50">
+      <section class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+        <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <a href="/login" class="flex items-center gap-3">
+            <img src={mailboxLogo.src} alt="MAILBOX" class="h-10 w-10" />
+            <div>
+              <p class="text-sm font-bold tracking-wide text-brand-600">MAILBOX</p>
+              <h1 class="text-2xl font-bold text-brand-900">Documentação de uso</h1>
+            </div>
+          </a>
+          <div class="flex gap-2">
+            <a class="btn-secondary" href="/login">Voltar ao login</a>
+            <a id="apiDocsLink" class="btn-primary" href="/api/docs">Abrir OpenAPI</a>
+          </div>
+        </header>
+
+        <section class="panel p-6">
+          <h2 class="text-xl font-bold">Visão geral</h2>
+          <p class="mt-2 text-sm leading-6 text-slate-600">
+            O MAILBOX centraliza contatos, equipes, importação CSV e sincronização com Google Workspace.
+            Para usar o sistema, entre com o usuário administrativo configurado no backend.
+          </p>
+        </section>
+
+        <section class="mt-6 grid gap-4 md:grid-cols-2">
+          <article class="panel p-5">
+            <h2 class="font-semibold">1. Entrar no sistema</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              Acesse a tela de login, informe usuário e senha, e clique em Entrar. O botão Ver permite conferir a senha digitada.
+            </p>
+          </article>
+
+          <article class="panel p-5">
+            <h2 class="font-semibold">2. Painel</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              O painel mostra totais de contatos, contatos ativos/inativos, equipes, contatos recentes e logs recentes de sincronização.
+            </p>
+          </article>
+
+          <article class="panel p-5">
+            <h2 class="font-semibold">3. Contatos</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              Use a tela de contatos para cadastrar, editar, filtrar, exportar CSV, desativar, excluir e sincronizar contatos individualmente.
+            </p>
+          </article>
+
+          <article class="panel p-5">
+            <h2 class="font-semibold">4. Equipes</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              Equipes agrupam contatos e são usadas para criar/sincronizar grupos no Google Workspace.
+            </p>
+          </article>
+
+          <article class="panel p-5">
+            <h2 class="font-semibold">5. Importação CSV</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              Importe uma lista CSV no formato codigo, nome, email e equipe. Se alguma linha tiver erro, a lista anterior é mantida.
+            </p>
+          </article>
+
+          <article class="panel p-5">
+            <h2 class="font-semibold">6. Sincronização</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600">
+              Sincronize contatos, equipes ou tudo de uma vez. A mesma tela permite consultar, filtrar e limpar logs de sincronização.
+            </p>
+          </article>
+        </section>
+
+        <section class="panel mt-6 p-6">
+          <h2 class="text-xl font-bold">Formato CSV</h2>
+          <pre class="mt-4 overflow-x-auto rounded-md bg-slate-950 p-4 text-sm text-white">codigo,nome,email,equipe
+231,Joao Silva,joao@dominio.com.br,Comercial
+232,Maria Souza,maria@dominio.com.br,Financeiro</pre>
+        </section>
+
+        <section class="panel mt-6 p-6">
+          <h2 class="text-xl font-bold">Documentação técnica</h2>
+          <p class="mt-2 text-sm leading-6 text-slate-600">
+            Para integrações, testes manuais e consulta completa das rotas da API, use a documentação OpenAPI.
+          </p>
+          <a id="apiDocsLinkBottom" class="btn-primary mt-4" href="/api/docs">Abrir documentação OpenAPI</a>
+        </section>
+      </section>
+    </main>
+
+    <script>
+      const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
+      const apiDocsUrl = API.replace(/\/api\/?$/, "/api/docs");
+      document.querySelector("#apiDocsLink")?.setAttribute("href", apiDocsUrl);
+      document.querySelector("#apiDocsLinkBottom")?.setAttribute("href", apiDocsUrl);
+    </script>
+  </body>
+</html>
