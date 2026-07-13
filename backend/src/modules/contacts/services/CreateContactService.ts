@@ -1,5 +1,6 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
+import { EnsureLocalOnlyTeamService } from "../../teams/services/EnsureLocalOnlyTeamService.js";
 import { Contact } from "../entities/Contact.js";
 import { ContactRepository } from "../repositories/ContactRepository.js";
 
@@ -20,11 +21,13 @@ export class CreateContactService {
   async execute(input: CreateContactInput) {
     await this.ensureUnique(input.code, input.email);
 
-    if (input.teamId && !(await this.teamRepository.findById(input.teamId))) {
+    const teamId = input.teamId ?? (await new EnsureLocalOnlyTeamService(this.teamRepository).execute()).id;
+
+    if (!(await this.teamRepository.findById(teamId))) {
       throw new AppError("Equipe nao encontrada", 404);
     }
 
-    const contact = new Contact(input);
+    const contact = new Contact({ ...input, teamId });
     return this.contactRepository.save(contact);
   }
 

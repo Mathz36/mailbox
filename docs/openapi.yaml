@@ -365,6 +365,39 @@ paths:
                 $ref: "#/components/schemas/Contact"
         "404":
           $ref: "#/components/responses/NotFound"
+  /sync/directory:
+    post:
+      tags: [Sync]
+      summary: Importa os contatos externos do diretorio compartilhado para o JSON local.
+      description: >-
+        Substitui a lista local pelo estado atual do diretorio compartilhado, preservando
+        identificador dos contatos encontrados pelo mesmo e-mail. Consulta apenas os grupos
+        correspondentes as equipes cadastradas no MAILBOX e vincula seus membros localmente.
+        Contatos sem grupo conhecido sao vinculados a equipe local SEM-EQUIPE, que nunca gera
+        um grupo no Workspace. Contatos do proprio dominio do Workspace sao ignorados.
+      responses:
+        "200":
+          description: Diretorio importado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, added, updated, removed, ignored, assignedToTeams, assignedToNoTeam]
+                properties:
+                  total:
+                    type: integer
+                  added:
+                    type: integer
+                  updated:
+                    type: integer
+                  removed:
+                    type: integer
+                  ignored:
+                    type: integer
+                  assignedToTeams:
+                    type: integer
+                  assignedToNoTeam:
+                    type: integer
   /sync/contacts:
     post:
       tags: [Sync]

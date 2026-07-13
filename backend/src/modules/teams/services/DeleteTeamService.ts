@@ -1,6 +1,7 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { ContactRepository } from "../../contacts/repositories/ContactRepository.js";
 import { TeamRepository } from "../repositories/TeamRepository.js";
+import { isLocalOnlyTeam } from "../constants/localOnlyTeam.js";
 
 export class DeleteTeamService {
   constructor(
@@ -9,8 +10,13 @@ export class DeleteTeamService {
   ) {}
 
   async execute(id: string): Promise<void> {
-    if (!(await this.teamRepository.findById(id))) {
+    const team = await this.teamRepository.findById(id);
+    if (!team) {
       throw new AppError("Equipe nao encontrada", 404);
+    }
+
+    if (isLocalOnlyTeam(team.name)) {
+      throw new AppError("A equipe SEM-EQUIPE e gerenciada automaticamente", 409);
     }
 
     const contacts = await this.contactRepository.findAll();

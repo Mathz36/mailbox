@@ -3,9 +3,14 @@ import { AppError } from "../../../shared/errors/AppError.js";
 import { slugify } from "../../../shared/utils/slugify.js";
 import type { Contact } from "../../contacts/entities/Contact.js";
 import type { Team } from "../../teams/entities/Team.js";
+import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { SyncLog } from "../../sync/entities/SyncLog.js";
 import { SyncLogRepository } from "../../sync/repositories/SyncLogRepository.js";
-import type { GoogleContactsProvider, GoogleContactSyncResult } from "./GoogleContactsProvider.js";
+import type {
+  GoogleContactsProvider,
+  GoogleContactSyncResult,
+  GoogleDirectoryContact
+} from "./GoogleContactsProvider.js";
 
 const domainSharedContactsScope = "https://www.google.com/m8/feeds";
 const directoryGroupScopes = [
@@ -21,6 +26,52 @@ type SharedContactEntry = {
 
 export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProvider {
   constructor(private readonly syncLogRepository = new SyncLogRepository()) {}
+
+  async listDirectoryContacts(): Promise<GoogleDirectoryContact[]> {
+    const contacts: GoogleDirectoryContact[] = [];
+    let nextUrl: string | undefined = `${this.feedUrl()}?max-results=1000`;
+
+    while (nextUrl) {
+      const xml = await this.request(nextUrl, { method: "GET" });
+      const pageContacts = this.parseEntries(xml)
+        .map((entry) => this.toDirectoryContact(entry))
+        .filter((contact): contact is GoogleDirectoryContact => contact !== undefined);
+      contacts.push(...pageContacts);
+      nextUrl = this.nextPageUrl(xml);
+    }
+
+    return contacts;
+  }
+
+  async listTeamMemberEmails(team: Team): Promise<string[]> {
+    if (isLocalOnlyTeam(team.name)) return [];
+
+    const directory = this.directory();
+    const groupEmail = this.groupEmail(team.googleGroupName ?? team.name);
+    const emails: string[] = [];
+    let pageToken: string | undefined;
+
+    try {
+      do {
+        const response = await directory.members.list({
+          groupKey: groupEmail,
+          maxResults: 200,
+          pageToken
+        });
+        emails.push(
+          ...(response.data.members ?? [])
+            .map((member) => member.email?.trim().toLowerCase())
+            .filter((email): email is string => Boolean(email))
+        );
+        pageToken = response.data.nextPageToken ?? undefined;
+      } while (pageToken);
+    } catch (error) {
+      if (this.isGoogleNotFound(error)) return [];
+      throw this.wrapDirectoryError(error, `Nao foi possivel listar os membros do grupo ${groupEmail}`);
+    }
+
+    return [...new Set(emails)];
+  }
 
   async syncContact(contact: Contact): Promise<GoogleContactSyncResult> {
     const existing = await this.findContactByEmail(contact.email);
@@ -84,6 +135,8 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   async syncTeamLabel(team: Team): Promise<void> {
+    if (isLocalOnlyTeam(team.name)) return;
+
     const groupEmail = await this.ensureGroup(team.name);
 
     await this.log("syncTeamLabel", `Grupo ${groupEmail} sincronizado no Workspace`, {
@@ -94,6 +147,8 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   async addContactToLabel(contact: Contact, labelName: string): Promise<void> {
+    if (isLocalOnlyTeam(labelName)) return;
+
     if (labelName === "Everyone") {
       await this.log("addContactToLabel", `Contato ${contact.displayName} disponivel no diretorio compartilhado`, {
         contactId: contact.id,
@@ -114,6 +169,8 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   async removeContactFromLabel(contact: Contact, labelName: string): Promise<void> {
+    if (isLocalOnlyTeam(labelName)) return;
+
     if (labelName === "Everyone") {
       return;
     }
@@ -297,6 +354,29 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     );
 
     return addresses.includes(email.toLowerCase());
+  }
+
+  private toDirectoryContact(entry: SharedContactEntry): GoogleDirectoryContact | undefined {
+    const emailTags = [...entry.xml.matchAll(/<gd:email\b([^>]*)\/?\s*>/g)].map((match) => ({
+      email: this.decodeXml(this.match(match[1], /\baddress=["']([^"']+)["']/)),
+      primary: /\bprimary=["']true["']/i.test(match[1])
+    }));
+    const selectedEmail = emailTags.find((item) => item.primary)?.email ?? emailTags[0]?.email;
+
+    if (!selectedEmail) return undefined;
+
+    const fullName = this.decodeXml(this.match(entry.xml, /<gd:fullName>([\s\S]*?)<\/gd:fullName>/));
+    const title = this.decodeXml(this.match(entry.xml, /<title[^>]*>([\s\S]*?)<\/title>/));
+
+    return {
+      resourceName: entry.id,
+      displayName: (fullName || title || selectedEmail.split("@")[0]).trim(),
+      email: selectedEmail.trim().toLowerCase()
+    };
+  }
+
+  private nextPageUrl(xml: string): string | undefined {
+    return this.decodeXml(this.match(xml, /<link[^>]+rel=["']next["'][^>]+href=["']([^"']+)["']/));
   }
 
   private match(value: string, pattern: RegExp): string | undefined {

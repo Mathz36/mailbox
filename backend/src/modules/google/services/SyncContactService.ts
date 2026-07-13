@@ -1,6 +1,7 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { ContactRepository } from "../../contacts/repositories/ContactRepository.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
+import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { createGoogleContactsProvider } from "../providers/createGoogleContactsProvider.js";
 
 export class SyncContactService {
@@ -27,7 +28,7 @@ export class SyncContactService {
 
     if (contact.teamId) {
       const team = await this.teamRepository.findById(contact.teamId);
-      if (team) await this.provider.addContactToLabel(contact, team.name);
+      if (team && !isLocalOnlyTeam(team.name)) await this.provider.addContactToLabel(contact, team.name);
     }
 
     return contact;

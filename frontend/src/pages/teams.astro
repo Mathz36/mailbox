@@ -60,12 +60,14 @@ import AppLayout from "../layouts/AppLayout.astro";
       <tr>
         <td class="td font-medium">${team.name}</td>
         <td class="td">${team.slug}</td>
-        <td class="td">${team.active ? "Ativa" : "Inativa"}</td>
+        <td class="td">${team.name.toUpperCase() === "SEM-EQUIPE" ? "Somente local" : (team.active ? "Ativa" : "Inativa")}</td>
         <td class="td">${team.contactsCount ?? 0}</td>
         <td class="td">
           <div class="flex gap-2">
-            <button class="btn-secondary" data-edit="${team.id}">Editar</button>
-            <button class="btn-danger" data-delete="${team.id}">Excluir</button>
+            ${team.name.toUpperCase() === "SEM-EQUIPE"
+              ? `<span class="text-sm text-slate-500">Gerenciada automaticamente</span>`
+              : `<button class="btn-secondary" data-edit="${team.id}">Editar</button>
+                 <button class="btn-danger" data-delete="${team.id}">Excluir</button>`}
           </div>
         </td>
       </tr>

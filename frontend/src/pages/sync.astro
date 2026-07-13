@@ -13,7 +13,11 @@ import AppLayout from "../layouts/AppLayout.astro";
   </section>
 
   <section class="panel p-6">
+    <p class="mb-4 text-sm text-slate-500">
+      A importação consulta somente os grupos das equipes cadastradas no MAILBOX. Contatos sem grupo são vinculados à equipe local SEM-EQUIPE, e contatos internos do domínio são ignorados.
+    </p>
     <div class="flex flex-wrap gap-3">
+      <button id="importDirectory" class="btn-primary">Importar contatos do diretório</button>
       <button id="syncContacts" class="btn-primary">Sincronizar contatos</button>
       <button id="syncTeams" class="btn-secondary">Sincronizar marcadores/equipes</button>
       <button id="syncAll" class="btn-secondary">Sincronizar tudo</button>
@@ -45,6 +49,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <option value="syncContact">Sincronizar contato</option>
           <option value="syncTeamLabel">Sincronizar marcador</option>
           <option value="addContactToLabel">Adicionar ao marcador</option>
+          <option value="importDirectoryContacts">Importar diretório</option>
         </select>
       </label>
       <label class="space-y-1">
@@ -85,6 +90,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   const logSummary = document.querySelector("#logSummary");
   const clearLogsButton = document.querySelector("#clearLogs");
   const syncButtons = [
+    document.querySelector("#importDirectory"),
     document.querySelector("#syncContacts"),
     document.querySelector("#syncTeams"),
     document.querySelector("#syncAll")
@@ -233,6 +239,23 @@ import AppLayout from "../layouts/AppLayout.astro";
   document.querySelector("#syncAll").addEventListener("click", (event) =>
     run("/sync/all", "Sincronização completa executada.", event.currentTarget)
   );
+  document.querySelector("#importDirectory").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    setSyncLoading(button, true);
+
+    try {
+      const result = await api("/sync/directory", { method: "POST" });
+      showFeedback(
+        `Diretório importado: ${result.added} novo(s), ${result.updated} atualizado(s), ${result.removed} removido(s), ${result.assignedToTeams} vinculado(s) a equipes, ${result.assignedToNoTeam} em SEM-EQUIPE e ${result.ignored} interno(s) ignorado(s).`
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      showFeedback(error.message, false);
+    } finally {
+      setSyncLoading(button, false);
+    }
+  });
   document.querySelector("#reloadLogs").addEventListener("click", loadLogs);
   clearLogsButton.addEventListener("click", clearLogs);
   document.querySelector("#filterDate").addEventListener("change", resetAndLoadLogs);

@@ -1,6 +1,7 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
 import type { Team } from "../../teams/entities/Team.js";
+import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
 import { Contact } from "../entities/Contact.js";
 import { ContactRepository } from "../repositories/ContactRepository.js";
@@ -67,18 +68,18 @@ export class UpdateContactService {
       return;
     }
 
-    if (previousTeam) {
+    if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
       await this.googleContactsProvider.removeContactFromLabel(previousContact, previousTeam.name);
     }
 
-    if (!nextTeam) {
+    if (!nextTeam || isLocalOnlyTeam(nextTeam.name)) {
       return;
     }
 
     try {
       await this.googleContactsProvider.addContactToLabel(nextContact, nextTeam.name);
     } catch (error) {
-      if (previousTeam) {
+      if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
         await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
       }
 

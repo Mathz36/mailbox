@@ -1,6 +1,7 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
+import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { ContactRepository } from "../repositories/ContactRepository.js";
 
 export class DeleteContactService {
@@ -18,7 +19,7 @@ export class DeleteContactService {
 
     if (contact.teamId) {
       const team = await this.teamRepository.findById(contact.teamId);
-      if (team) {
+      if (team && !isLocalOnlyTeam(team.name)) {
         await this.googleContactsProvider.removeContactFromLabel(contact, team.name);
       }
     }

@@ -265,6 +265,8 @@ Se o frontend abrir, mas a API aparecer offline, confira:
 
 O MAILBOX usa a Domain Shared Contacts API para criar/atualizar contatos externos compartilhados com todos os usuarios do dominio.
 
+Na tela **Sincronizacao**, o botao **Importar contatos do diretorio** atualiza o JSON local para refletir o estado atual desses contatos compartilhados. A importacao inclui contatos novos, atualiza os existentes pelo e-mail e remove do JSON os que foram excluidos externamente. Ela consulta somente os grupos correspondentes as equipes ja cadastradas no MAILBOX e associa os membros encontrados; outros grupos do dominio nao sao importados. Contatos sem grupo conhecido e contatos criados sem uma equipe informada sao vinculados automaticamente a equipe local **SEM-EQUIPE**, que nao cria nem sincroniza um grupo no Workspace. Enderecos do proprio dominio configurado em `GOOGLE_WORKSPACE_DOMAIN` sao ignorados.
+
 Segundo a documentacao do Google, contatos compartilhados podem levar ate 24 horas para aparecer no autocomplete e no gerenciador de contatos.
 
 Configuracao necessaria:

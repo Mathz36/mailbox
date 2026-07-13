@@ -112,9 +112,11 @@ import AppLayout from "../layouts/AppLayout.astro";
   }
 
   function fillTeamSelects() {
-    const options = teams.map((team) => `<option value="${team.id}">${team.name}</option>`).join("");
+    const noTeam = teams.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
+    const orderedTeams = noTeam ? [noTeam, ...teams.filter((team) => team.id !== noTeam.id)] : teams;
+    const options = orderedTeams.map((team) => `<option value="${team.id}">${team.name}</option>`).join("");
     document.querySelector("#teamFilter").innerHTML = `<option value="">Todas as equipes</option>${options}`;
-    document.querySelector("#teamId").innerHTML = `<option value="">Sem equipe</option>${options}`;
+    document.querySelector("#teamId").innerHTML = options;
   }
 
   function render() {
@@ -167,7 +169,8 @@ import AppLayout from "../layouts/AppLayout.astro";
     document.querySelector("#code").value = contact?.code ?? "";
     document.querySelector("#name").value = contact?.name ?? "";
     document.querySelector("#email").value = contact?.email ?? "";
-    document.querySelector("#teamId").value = contact?.teamId ?? "";
+    const noTeam = teams.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
+    document.querySelector("#teamId").value = contact?.teamId ?? noTeam?.id ?? "";
     document.querySelector("#active").value = String(contact?.active ?? true);
     dialog.showModal();
   }

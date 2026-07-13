@@ -1,4 +1,5 @@
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
+import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { createGoogleContactsProvider } from "../providers/createGoogleContactsProvider.js";
 
 export class SyncTeamLabelsService {
@@ -9,7 +10,7 @@ export class SyncTeamLabelsService {
 
   async execute() {
     const teams = await this.teamRepository.findAll();
-    const activeTeams = teams.filter((team) => team.active);
+    const activeTeams = teams.filter((team) => team.active && !isLocalOnlyTeam(team.name));
 
     for (const team of activeTeams) {
       // Sincroniza o nome do grupo no Google Workspace (usa googleGroupName ou nome da equipe)

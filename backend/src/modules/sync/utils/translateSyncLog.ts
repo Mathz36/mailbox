@@ -1,7 +1,8 @@
 const actionLabels: Record<string, string> = {
   syncContact: "Sincronizar contato",
   syncTeamLabel: "Sincronizar marcador",
-  addContactToLabel: "Adicionar ao marcador"
+  addContactToLabel: "Adicionar ao marcador",
+  importDirectoryContacts: "Importar diretório"
 };
 
 const messageTranslations: Array<[RegExp, string]> = [

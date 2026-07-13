@@ -5,8 +5,14 @@ import { SyncTeamLabelsService } from "../services/SyncTeamLabelsService.js";
 import { ClearSyncLogsService } from "../../sync/services/ClearSyncLogsService.js";
 import { ListSyncLogsService } from "../../sync/services/ListSyncLogsService.js";
 import { listSyncLogsSchema } from "../../sync/schemas/syncLogSchemas.js";
+import { ImportDirectoryContactsService } from "../services/ImportDirectoryContactsService.js";
 
 export class SyncController {
+  async directory(_request: Request, response: Response): Promise<Response> {
+    const result = await new ImportDirectoryContactsService().execute();
+    return response.json(result);
+  }
+
   async contact(request: Request, response: Response): Promise<Response> {
     const contact = await new SyncContactService().execute(request.params.id);
     return response.json(contact);
