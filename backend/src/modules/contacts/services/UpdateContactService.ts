@@ -31,6 +31,10 @@ export class UpdateContactService {
     const previousTeam = contact.teamId ? await this.teamRepository.findById(contact.teamId) : undefined;
     const nextTeam = input.teamId ? await this.teamRepository.findById(input.teamId) : previousTeam;
 
+    if (contact.teamId && !previousTeam) {
+      throw new AppError("Equipe atual do contato nao encontrada", 409);
+    }
+
     if (input.teamId && !nextTeam) {
       throw new AppError("Equipe nao encontrada", 404);
     }
@@ -49,10 +53,57 @@ export class UpdateContactService {
       }
     }
 
-    contact.update(input);
-    await this.syncGroupMembershipChange(previousContact, contact, previousTeam, nextTeam);
+    await this.ensureContactExistsInWorkspace(previousContact, previousTeam);
 
-    return this.contactRepository.update(contact);
+    if (input.email && input.email.trim().toLowerCase() !== previousContact.email) {
+      if (await this.googleContactsProvider.contactExists(input.email)) {
+        throw new AppError("Ja existe um contato com este e-mail no diretorio do Google Workspace", 409);
+      }
+    }
+
+    contact.update(input);
+    const emailChanged = previousContact.email !== contact.email;
+    const teamChanged = previousTeam?.id !== nextTeam?.id;
+    const membershipChanged = emailChanged || teamChanged;
+    let directoryUpdated = false;
+    let membershipUpdated = false;
+
+    try {
+      const result = await this.googleContactsProvider.updateContact(previousContact, contact);
+      directoryUpdated = true;
+      contact.update({
+        googleResourceName: result.resourceName ?? contact.googleResourceName,
+        lastSyncedAt: new Date().toISOString()
+      });
+
+      if (membershipChanged) {
+        await this.syncGroupMembershipChange(previousContact, contact, previousTeam, nextTeam);
+        membershipUpdated = true;
+      }
+
+      return await this.contactRepository.update(contact);
+    } catch (error) {
+      if (membershipUpdated) {
+        await this.rollbackGroupMembership(previousContact, contact, previousTeam, nextTeam);
+      }
+      if (directoryUpdated) {
+        await this.rollbackDirectoryUpdate(contact, previousContact);
+      }
+      throw error;
+    }
+  }
+
+  private async ensureContactExistsInWorkspace(contact: Contact, team?: Team): Promise<void> {
+    if (!(await this.googleContactsProvider.contactExists(contact.email))) {
+      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409);
+    }
+
+    if (team && !isLocalOnlyTeam(team.name)) {
+      const belongsToGroup = await this.googleContactsProvider.contactBelongsToLabel(contact, team.name);
+      if (!belongsToGroup) {
+        throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409);
+      }
+    }
   }
 
   private async syncGroupMembershipChange(
@@ -61,29 +112,57 @@ export class UpdateContactService {
     previousTeam?: Team,
     nextTeam?: Team
   ): Promise<void> {
-    const emailChanged = previousContact.email !== nextContact.email;
-    const teamChanged = previousTeam?.id !== nextTeam?.id;
-
-    if (!emailChanged && !teamChanged) {
-      return;
-    }
-
-    if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
-      await this.googleContactsProvider.removeContactFromLabel(previousContact, previousTeam.name);
-    }
-
-    if (!nextTeam || isLocalOnlyTeam(nextTeam.name)) {
-      return;
-    }
-
     try {
-      await this.googleContactsProvider.addContactToLabel(nextContact, nextTeam.name);
-    } catch (error) {
       if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
-        await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+        await this.googleContactsProvider.removeContactFromLabel(previousContact, previousTeam.name);
+      }
+
+      if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
+        await this.googleContactsProvider.addContactToLabel(nextContact, nextTeam.name);
+      }
+    } catch (error) {
+      if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
+        try {
+          await this.googleContactsProvider.removeContactFromLabel(nextContact, nextTeam.name);
+        } catch {
+          // Continua a compensacao tentando restaurar o grupo anterior.
+        }
+      }
+      if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
+        try {
+          await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+        } catch {
+          // Preserva o erro original.
+        }
       }
 
       throw error;
+    }
+  }
+
+  private async rollbackGroupMembership(
+    previousContact: Contact,
+    nextContact: Contact,
+    previousTeam?: Team,
+    nextTeam?: Team
+  ): Promise<void> {
+    try {
+      if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
+        await this.googleContactsProvider.removeContactFromLabel(nextContact, nextTeam.name);
+      }
+      if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
+        await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+      }
+    } catch {
+      // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
+    }
+  }
+
+  private async rollbackDirectoryUpdate(nextContact: Contact, previousContact: Contact): Promise<void> {
+    try {
+      await this.googleContactsProvider.updateContact(nextContact, previousContact);
+    } catch {
+      // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
     }
   }
 }

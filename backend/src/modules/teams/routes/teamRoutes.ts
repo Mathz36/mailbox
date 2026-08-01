@@ -7,5 +7,4 @@ const controller = new TeamController();
 teamRoutes.get("/", (request, response, next) => controller.index(request, response).catch(next));
 teamRoutes.get("/:id", (request, response, next) => controller.show(request, response).catch(next));
 teamRoutes.post("/", (request, response, next) => controller.create(request, response).catch(next));
-teamRoutes.put("/:id", (request, response, next) => controller.update(request, response).catch(next));
 teamRoutes.delete("/:id", (request, response, next) => controller.delete(request, response).catch(next));

@@ -37,10 +37,14 @@ import AppLayout from "../layouts/AppLayout.astro";
       </div>
     </div>
 
-    <div class="mt-5 grid gap-3 lg:grid-cols-[180px_1fr_180px_150px]">
+    <div class="mt-5 grid gap-3 lg:grid-cols-[180px_1fr_1fr_180px_150px]">
       <label class="space-y-1">
         <span class="label">Data</span>
         <input id="filterDate" class="input" type="date" />
+      </label>
+      <label class="space-y-1">
+        <span class="label">Contato</span>
+        <input id="filterContact" class="input" placeholder="Nome, código ou e-mail" />
       </label>
       <label class="space-y-1">
         <span class="label">Ação</span>
@@ -48,6 +52,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <option value="">Todas as ações</option>
           <option value="syncContact">Sincronizar contato</option>
           <option value="syncTeamLabel">Sincronizar marcador</option>
+          <option value="deleteTeamLabel">Excluir grupo</option>
           <option value="addContactToLabel">Adicionar ao marcador</option>
           <option value="importDirectoryContacts">Importar diretório</option>
         </select>
@@ -137,11 +142,13 @@ import AppLayout from "../layouts/AppLayout.astro";
   function buildLogQuery() {
     const params = new URLSearchParams();
     const date = document.querySelector("#filterDate").value;
+    const contact = document.querySelector("#filterContact").value;
     const action = document.querySelector("#filterAction").value;
     const status = document.querySelector("#filterStatus").value;
     const limit = document.querySelector("#filterLimit").value;
 
     if (date) params.set("date", date);
+    if (contact) params.set("contact", contact);
     if (action) params.set("action", action);
     if (status) params.set("status", status);
     params.set("limit", limit);
@@ -259,6 +266,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   document.querySelector("#reloadLogs").addEventListener("click", loadLogs);
   clearLogsButton.addEventListener("click", clearLogs);
   document.querySelector("#filterDate").addEventListener("change", resetAndLoadLogs);
+  document.querySelector("#filterContact").addEventListener("input", resetAndLoadLogs);
   document.querySelector("#filterAction").addEventListener("change", resetAndLoadLogs);
   document.querySelector("#filterStatus").addEventListener("change", resetAndLoadLogs);
   document.querySelector("#filterLimit").addEventListener("change", resetAndLoadLogs);

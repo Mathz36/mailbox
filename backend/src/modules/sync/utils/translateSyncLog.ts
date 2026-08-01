@@ -1,6 +1,7 @@
 const actionLabels: Record<string, string> = {
   syncContact: "Sincronizar contato",
   syncTeamLabel: "Sincronizar marcador",
+  deleteTeamLabel: "Excluir grupo",
   addContactToLabel: "Adicionar ao marcador",
   importDirectoryContacts: "Importar diretório"
 };

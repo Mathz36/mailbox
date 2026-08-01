@@ -3,6 +3,7 @@ import { translateSyncAction, translateSyncMessage } from "../utils/translateSyn
 
 export type ListSyncLogsFilters = {
   date?: string;
+  contact?: string;
   action?: string;
   status?: "success" | "error";
   page?: number;
@@ -15,9 +16,17 @@ export class ListSyncLogsService {
   async execute(filters: ListSyncLogsFilters = {}) {
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
+    const contactSearch = filters.contact?.trim().toLocaleLowerCase("pt-BR");
 
     const logs = (await this.syncLogRepository.findAll())
       .filter((log) => !filters.date || log.createdAt.startsWith(filters.date))
+      .filter((log) => {
+        if (!contactSearch) return true;
+
+        const searchableContactData = `${log.message} ${JSON.stringify(log.metadata ?? {})}`
+          .toLocaleLowerCase("pt-BR");
+        return searchableContactData.includes(contactSearch);
+      })
       .filter((log) => !filters.action || log.action === filters.action)
       .filter((log) => !filters.status || log.status === filters.status);
 

@@ -99,11 +99,16 @@ import AppLayout from "../layouts/AppLayout.astro";
   };
 
   async function api(path, options = {}) {
-    const response = await fetch(`${API}${path}`, {
-      headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
-      credentials: "include",
-      ...options
-    });
+    let response;
+    try {
+      response = await fetch(`${API}${path}`, {
+        headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
+        credentials: "include",
+        ...options
+      });
+    } catch {
+      throw new Error("API indisponível. Verifique a conexão e tente novamente.");
+    }
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
       throw new Error(error.message);
@@ -134,7 +139,6 @@ import AppLayout from "../layouts/AppLayout.astro";
         <td class="td">
           <div class="flex flex-wrap gap-2">
             <button class="btn-secondary" data-edit="${contact.id}">Editar</button>
-            <button class="btn-secondary" data-sync="${contact.id}">Sincronizar</button>
             <button class="btn-secondary" data-deactivate="${contact.id}">Desativar</button>
             <button class="btn-danger" data-delete="${contact.id}">Excluir</button>
           </div>
@@ -213,13 +217,11 @@ import AppLayout from "../layouts/AppLayout.astro";
     if (!button) return;
 
     const editId = button.dataset.edit;
-    const syncId = button.dataset.sync;
     const deactivateId = button.dataset.deactivate;
     const deleteId = button.dataset.delete;
 
     try {
       if (editId) openForm(contacts.find((contact) => contact.id === editId));
-      if (syncId) await api(`/sync/contact/${syncId}`, { method: "POST" });
       if (deactivateId) await api(`/contacts/${deactivateId}/deactivate`, { method: "PATCH" });
       if (deleteId && confirm("Excluir este contato?")) await api(`/contacts/${deleteId}`, { method: "DELETE" });
       await loadContacts();

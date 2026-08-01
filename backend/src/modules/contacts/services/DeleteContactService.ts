@@ -2,6 +2,7 @@ import { AppError } from "../../../shared/errors/AppError.js";
 import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
 import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
+import type { Contact } from "../entities/Contact.js";
 import { ContactRepository } from "../repositories/ContactRepository.js";
 
 export class DeleteContactService {
@@ -17,14 +18,55 @@ export class DeleteContactService {
       throw new AppError("Contato nao encontrado", 404);
     }
 
-    if (contact.teamId) {
-      const team = await this.teamRepository.findById(contact.teamId);
-      if (team && !isLocalOnlyTeam(team.name)) {
-        await this.googleContactsProvider.removeContactFromLabel(contact, team.name);
+    const team = contact.teamId ? await this.teamRepository.findById(contact.teamId) : undefined;
+    if (contact.teamId && !team) {
+      throw new AppError("Equipe atual do contato nao encontrada", 409);
+    }
+
+    if (!(await this.googleContactsProvider.contactExists(contact.email))) {
+      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409);
+    }
+
+    if (team && !isLocalOnlyTeam(team.name)) {
+      const belongsToGroup = await this.googleContactsProvider.contactBelongsToLabel(contact, team.name);
+      if (!belongsToGroup) {
+        throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409);
       }
     }
 
-    await this.googleContactsProvider.deleteContact(contact);
-    await this.contactRepository.delete(id);
+    let removedFromGroup = false;
+    let deletedFromDirectory = false;
+
+    try {
+      if (team && !isLocalOnlyTeam(team.name)) {
+        await this.googleContactsProvider.removeContactFromLabel(contact, team.name);
+        removedFromGroup = true;
+      }
+
+      await this.googleContactsProvider.deleteContactStrict(contact);
+      deletedFromDirectory = true;
+      await this.contactRepository.delete(id);
+    } catch (error) {
+      await this.rollbackDelete(contact, team?.name, removedFromGroup, deletedFromDirectory);
+      throw error;
+    }
+  }
+
+  private async rollbackDelete(
+    contact: Contact,
+    teamName: string | undefined,
+    removedFromGroup: boolean,
+    deletedFromDirectory: boolean
+  ): Promise<void> {
+    try {
+      if (deletedFromDirectory) {
+        await this.googleContactsProvider.syncContact(contact);
+      }
+      if (removedFromGroup && teamName && !isLocalOnlyTeam(teamName)) {
+        await this.googleContactsProvider.addContactToLabel(contact, teamName);
+      }
+    } catch {
+      // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
+    }
   }
 }

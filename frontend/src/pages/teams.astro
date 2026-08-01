@@ -5,7 +5,6 @@ import AppLayout from "../layouts/AppLayout.astro";
 <AppLayout title="Equipes">
   <section class="panel p-4">
     <form id="teamForm" class="grid gap-3 sm:grid-cols-[1fr_160px_auto]">
-      <input type="hidden" id="teamId" />
       <input id="teamName" class="input" placeholder="Nome da equipe" required />
       <select id="teamActive" class="input">
         <option value="true">Ativa</option>
@@ -43,11 +42,16 @@ import AppLayout from "../layouts/AppLayout.astro";
   const errorBox = document.querySelector("#teamError");
 
   async function api(path, options = {}) {
-    const response = await fetch(`${API}${path}`, {
-      headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
-      credentials: "include",
-      ...options
-    });
+    let response;
+    try {
+      response = await fetch(`${API}${path}`, {
+        headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
+        credentials: "include",
+        ...options
+      });
+    } catch {
+      throw new Error("API indisponível. Verifique a conexão e tente novamente.");
+    }
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
       throw new Error(error.message);
@@ -66,8 +70,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <div class="flex gap-2">
             ${team.name.toUpperCase() === "SEM-EQUIPE"
               ? `<span class="text-sm text-slate-500">Gerenciada automaticamente</span>`
-              : `<button class="btn-secondary" data-edit="${team.id}">Editar</button>
-                 <button class="btn-danger" data-delete="${team.id}">Excluir</button>`}
+              : `<button class="btn-danger" data-delete="${team.id}">Excluir</button>`}
           </div>
         </td>
       </tr>
@@ -82,19 +85,17 @@ import AppLayout from "../layouts/AppLayout.astro";
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     errorBox.classList.add("hidden");
-    const id = document.querySelector("#teamId").value;
     const payload = {
       name: document.querySelector("#teamName").value,
       active: document.querySelector("#teamActive").value === "true"
     };
 
     try {
-      await api(id ? `/teams/${id}` : "/teams", {
-        method: id ? "PUT" : "POST",
+      await api("/teams", {
+        method: "POST",
         body: JSON.stringify(payload)
       });
       form.reset();
-      document.querySelector("#teamId").value = "";
       await load();
     } catch (error) {
       errorBox.textContent = error.message;
@@ -105,16 +106,9 @@ import AppLayout from "../layouts/AppLayout.astro";
   table.addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
-    const editId = button.dataset.edit;
     const deleteId = button.dataset.delete;
 
     try {
-      if (editId) {
-        const team = teams.find((item) => item.id === editId);
-        document.querySelector("#teamId").value = team.id;
-        document.querySelector("#teamName").value = team.name;
-        document.querySelector("#teamActive").value = String(team.active);
-      }
       if (deleteId && confirm("Excluir esta equipe?")) {
         await api(`/teams/${deleteId}`, { method: "DELETE" });
         await load();

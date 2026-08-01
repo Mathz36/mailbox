@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import AppFooter from "../components/AppFooter.astro";
 
 const { title = "MAILBOX" } = Astro.props;
 const links = [
@@ -45,7 +46,7 @@ const currentPath = Astro.url.pathname;
           ))}
         </nav>
       </aside>
-      <div class="min-w-0 flex-1 lg:pl-72">
+      <div class="flex min-h-screen min-w-0 flex-1 flex-col lg:pl-72">
         <header class="sticky top-0 z-10 border-b border-brand-100 bg-white/95 backdrop-blur">
           <div class="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
             <h1 class="text-xl font-bold text-brand-900">{title}</h1>
@@ -55,9 +56,10 @@ const currentPath = Astro.url.pathname;
             </div>
           </div>
         </header>
-        <main class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+        <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <slot />
         </main>
+        <AppFooter />
       </div>
     </div>
     <script>

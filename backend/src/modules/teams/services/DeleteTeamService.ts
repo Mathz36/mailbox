@@ -1,12 +1,15 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { ContactRepository } from "../../contacts/repositories/ContactRepository.js";
+import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
+import type { GoogleContactsProvider } from "../../google/providers/GoogleContactsProvider.js";
 import { TeamRepository } from "../repositories/TeamRepository.js";
 import { isLocalOnlyTeam } from "../constants/localOnlyTeam.js";
 
 export class DeleteTeamService {
   constructor(
     private readonly teamRepository = new TeamRepository(),
-    private readonly contactRepository = new ContactRepository()
+    private readonly contactRepository = new ContactRepository(),
+    private readonly googleContactsProvider: GoogleContactsProvider = createGoogleContactsProvider()
   ) {}
 
   async execute(id: string): Promise<void> {
@@ -24,6 +27,24 @@ export class DeleteTeamService {
       throw new AppError("Nao e possivel excluir uma equipe com contatos vinculados", 409);
     }
 
-    await this.teamRepository.delete(id);
+    if (!(await this.googleContactsProvider.teamLabelExists(team))) {
+      throw new AppError(`Grupo da equipe ${team.name} nao encontrado no diretorio do Google Workspace`, 409);
+    }
+
+    let deletedFromWorkspace = false;
+    try {
+      await this.googleContactsProvider.deleteTeamLabel(team);
+      deletedFromWorkspace = true;
+      await this.teamRepository.delete(id);
+    } catch (error) {
+      if (deletedFromWorkspace) {
+        try {
+          await this.googleContactsProvider.syncTeamLabel(team);
+        } catch {
+          // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
+        }
+      }
+      throw error;
+    }
   }
 }

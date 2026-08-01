@@ -111,6 +111,7 @@ paths:
     post:
       tags: [Contacts]
       summary: Cria contato.
+      description: Cria o contato no diretorio compartilhado e no grupo da equipe antes de grava-lo no JSON local. Em caso de falha no Workspace, o JSON nao e alterado.
       requestBody:
         required: true
         content:
@@ -128,6 +129,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /contacts/export/csv:
     get:
       tags: [Contacts]
@@ -157,6 +160,7 @@ paths:
     put:
       tags: [Contacts]
       summary: Atualiza contato.
+      description: Confirma a existencia do contato no diretorio e no grupo atual, atualiza o Workspace e somente depois persiste a alteracao no JSON.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -178,9 +182,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
     delete:
       tags: [Contacts]
       summary: Remove contato.
+      description: Confirma e remove o contato do grupo e do diretorio antes de exclui-lo do JSON local.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -188,6 +195,10 @@ paths:
           description: Contato removido.
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /contacts/{id}/deactivate:
     patch:
       tags: [Contacts]
@@ -226,7 +237,7 @@ paths:
     post:
       tags: [Teams]
       summary: Cria equipe.
-      description: Cria uma nova equipe que será sincronizada automaticamente com os Grupos do Google Workspace.
+      description: Cria uma nova equipe local, que pode ser enviada ao Google Workspace pela sincronizacao de equipes.
       requestBody:
         required: true
         content:
@@ -235,7 +246,7 @@ paths:
               $ref: "#/components/schemas/TeamInput"
       responses:
         "201":
-          description: Equipe criada e sincronizada com Google Workspace.
+          description: Equipe criada localmente.
           content:
             application/json:
               schema:
@@ -258,33 +269,10 @@ paths:
                 $ref: "#/components/schemas/Team"
         "404":
           $ref: "#/components/responses/NotFound"
-    put:
-      tags: [Teams]
-      summary: Atualiza equipe.
-      description: Atualiza os dados de uma equipe. Alterações no nome serão sincronizadas com o Grupo do Google Workspace.
-      parameters:
-        - $ref: "#/components/parameters/Id"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TeamUpdate"
-      responses:
-        "200":
-          description: Equipe atualizada e sincronizada com Google Workspace.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Team"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
     delete:
       tags: [Teams]
       summary: Remove equipe.
-      description: Remove uma equipe. Não é possível deletar equipes que possuem contatos vinculados.
+      description: Exclui primeiro o grupo no Google Workspace e depois remove a equipe do JSON. Não é possível deletar equipes que possuem contatos vinculados.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -293,7 +281,9 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Equipe com contatos não pode ser deletada. Remova os contatos primeiro.
+          description: Equipe com contatos, equipe protegida ou grupo ausente no Workspace.
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /imports/contacts-csv:
     post:
       tags: [Imports]
@@ -456,6 +446,11 @@ paths:
             pattern: "^\\d{4}-\\d{2}-\\d{2}$"
           example: "2026-06-14"
         - in: query
+          name: contact
+          description: Busca parcial por nome, codigo, e-mail, ID ou outro metadado relacionado ao contato.
+          schema:
+            type: string
+        - in: query
           name: action
           schema:
             type: string
@@ -523,6 +518,12 @@ components:
             $ref: "#/components/schemas/Error"
     Conflict:
       description: Conflito de dados.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WorkspaceError:
+      description: Falha de comunicacao, autenticacao ou permissao no Google Workspace.
       content:
         application/json:
           schema:
@@ -613,13 +614,6 @@ components:
         active:
           type: boolean
           default: true
-    TeamUpdate:
-      type: object
-      properties:
-        name:
-          type: string
-        active:
-          type: boolean
     Team:
       allOf:
         - $ref: "#/components/schemas/TeamInput"

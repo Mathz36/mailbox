@@ -1,11 +1,10 @@
 import type { Request, Response } from "express";
 import { AppError } from "../../../shared/errors/AppError.js";
-import { createTeamSchema, updateTeamSchema } from "../schemas/teamSchemas.js";
+import { createTeamSchema } from "../schemas/teamSchemas.js";
 import { TeamRepository } from "../repositories/TeamRepository.js";
 import { CreateTeamService } from "../services/CreateTeamService.js";
 import { DeleteTeamService } from "../services/DeleteTeamService.js";
 import { ListTeamsService } from "../services/ListTeamsService.js";
-import { UpdateTeamService } from "../services/UpdateTeamService.js";
 
 export class TeamController {
   async index(_request: Request, response: Response): Promise<Response> {
@@ -23,12 +22,6 @@ export class TeamController {
     const input = createTeamSchema.parse(request.body);
     const team = await new CreateTeamService().execute(input);
     return response.status(201).json(team);
-  }
-
-  async update(request: Request, response: Response): Promise<Response> {
-    const input = updateTeamSchema.parse(request.body);
-    const team = await new UpdateTeamService().execute(request.params.id, input);
-    return response.json(team);
   }
 
   async delete(request: Request, response: Response): Promise<Response> {

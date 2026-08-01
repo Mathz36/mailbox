@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import mailboxLogo from "../assets/mailbox-logo.svg";
+import AppFooter from "../components/AppFooter.astro";
 ---
 
 <!doctype html>
@@ -12,7 +13,8 @@ import mailboxLogo from "../assets/mailbox-logo.svg";
     <title>Login | MAILBOX</title>
   </head>
   <body>
-    <main class="flex min-h-screen items-center justify-center bg-brand-50 px-4 py-10">
+    <div class="flex min-h-screen flex-col bg-brand-50">
+    <main class="flex flex-1 items-center justify-center px-4 py-10">
       <section class="w-full max-w-sm rounded-lg border border-brand-100 bg-white p-6 shadow-sm shadow-brand-100/60">
         <div class="mb-6 flex flex-col items-center text-center">
           <img src={mailboxLogo.src} alt="MAILBOX" class="h-14 w-14" />
@@ -41,6 +43,8 @@ import mailboxLogo from "../assets/mailbox-logo.svg";
         <p id="loginError" class="mt-4 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
       </section>
     </main>
+    <AppFooter />
+    </div>
 
     <script>
       const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;

@@ -73,6 +73,28 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     return [...new Set(emails)];
   }
 
+  async contactExists(email: string): Promise<boolean> {
+    return Boolean(await this.findContactByEmail(email));
+  }
+
+  async contactBelongsToLabel(contact: Contact, labelName: string): Promise<boolean> {
+    if (isLocalOnlyTeam(labelName) || labelName === "Everyone") return true;
+
+    const directory = this.directory();
+    const groupEmail = this.groupEmail(labelName);
+
+    try {
+      await directory.members.get({ groupKey: groupEmail, memberKey: contact.email });
+      return true;
+    } catch (error) {
+      if (this.isGoogleNotFound(error)) return false;
+      throw this.wrapDirectoryError(
+        error,
+        `Nao foi possivel consultar ${contact.email} no grupo ${groupEmail}`
+      );
+    }
+  }
+
   async syncContact(contact: Contact): Promise<GoogleContactSyncResult> {
     const existing = await this.findContactByEmail(contact.email);
 
@@ -113,6 +135,31 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     return { resourceName: created?.id };
   }
 
+  async updateContact(previousContact: Contact, nextContact: Contact): Promise<GoogleContactSyncResult> {
+    const existing = await this.findContactByEmail(previousContact.email);
+    if (!existing?.editUrl) {
+      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409);
+    }
+
+    await this.request(existing.editUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/atom+xml",
+        "If-Match": "*"
+      },
+      body: this.buildContactXml(nextContact, existing.id)
+    });
+
+    await this.log("updateContact", `Contato compartilhado ${nextContact.displayName} atualizado no Workspace`, {
+      contactId: nextContact.id,
+      previousEmail: previousContact.email,
+      email: nextContact.email,
+      domain: this.domain()
+    });
+
+    return { resourceName: existing.id };
+  }
+
   async deleteContact(contact: Contact): Promise<void> {
     const existing = await this.findContactByEmail(contact.email);
 
@@ -134,12 +181,65 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     });
   }
 
+  async deleteContactStrict(contact: Contact): Promise<void> {
+    const existing = await this.findContactByEmail(contact.email);
+    if (!existing?.editUrl) {
+      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409);
+    }
+
+    await this.request(existing.editUrl, {
+      method: "DELETE",
+      headers: {
+        "If-Match": "*"
+      }
+    });
+
+    await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluido do Workspace`, {
+      contactId: contact.id,
+      email: contact.email,
+      domain: this.domain()
+    });
+  }
+
+  async teamLabelExists(team: Team): Promise<boolean> {
+    if (isLocalOnlyTeam(team.name)) return false;
+
+    const groupEmail = this.groupEmail(team.googleGroupName ?? team.name);
+    try {
+      await this.directory().groups.get({ groupKey: groupEmail });
+      return true;
+    } catch (error) {
+      if (this.isGoogleNotFound(error)) return false;
+      throw this.wrapDirectoryError(error, `Nao foi possivel consultar o grupo ${groupEmail}`);
+    }
+  }
+
   async syncTeamLabel(team: Team): Promise<void> {
     if (isLocalOnlyTeam(team.name)) return;
 
     const groupEmail = await this.ensureGroup(team.name);
 
     await this.log("syncTeamLabel", `Grupo ${groupEmail} sincronizado no Workspace`, {
+      teamId: team.id,
+      groupEmail,
+      domain: this.domain()
+    });
+  }
+
+  async deleteTeamLabel(team: Team): Promise<void> {
+    if (isLocalOnlyTeam(team.name)) return;
+
+    const groupEmail = this.groupEmail(team.googleGroupName ?? team.name);
+    try {
+      await this.directory().groups.delete({ groupKey: groupEmail });
+    } catch (error) {
+      if (this.isGoogleNotFound(error)) {
+        throw new AppError(`Grupo ${groupEmail} nao encontrado no diretorio do Google Workspace`, 409);
+      }
+      throw this.wrapDirectoryError(error, `Nao foi possivel excluir o grupo ${groupEmail}`);
+    }
+
+    await this.log("deleteTeamLabel", `Grupo ${groupEmail} excluido do Workspace`, {
       teamId: team.id,
       groupEmail,
       domain: this.domain()
@@ -437,13 +537,17 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private async log(action: string, message: string, metadata?: Record<string, unknown>): Promise<void> {
-    await this.syncLogRepository.save(
-      new SyncLog({
-        action,
-        status: "success",
-        message,
-        metadata
-      })
-    );
+    try {
+      await this.syncLogRepository.save(
+        new SyncLog({
+          action,
+          status: "success",
+          message,
+          metadata
+        })
+      );
+    } catch {
+      // O log nao deve transformar uma operacao concluida no Workspace em falha do CRUD.
+    }
   }
 }

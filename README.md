@@ -265,6 +265,8 @@ Se o frontend abrir, mas a API aparecer offline, confira:
 
 O MAILBOX usa a Domain Shared Contacts API para criar/atualizar contatos externos compartilhados com todos os usuarios do dominio.
 
+As operacoes de criar, editar e excluir um contato sao aplicadas primeiro no diretorio compartilhado e no grupo da equipe. O JSON local so e alterado depois que o Workspace confirma todas as etapas. Se a API estiver indisponivel, o contato nao existir no diretorio ou sua associacao com a equipe atual nao existir no grupo, a operacao e cancelada e a interface apresenta o erro.
+
 Na tela **Sincronizacao**, o botao **Importar contatos do diretorio** atualiza o JSON local para refletir o estado atual desses contatos compartilhados. A importacao inclui contatos novos, atualiza os existentes pelo e-mail e remove do JSON os que foram excluidos externamente. Ela consulta somente os grupos correspondentes as equipes ja cadastradas no MAILBOX e associa os membros encontrados; outros grupos do dominio nao sao importados. Contatos sem grupo conhecido e contatos criados sem uma equipe informada sao vinculados automaticamente a equipe local **SEM-EQUIPE**, que nao cria nem sincroniza um grupo no Workspace. Enderecos do proprio dominio configurado em `GOOGLE_WORKSPACE_DOMAIN` sao ignorados.
 
 Segundo a documentacao do Google, contatos compartilhados podem levar ate 24 horas para aparecer no autocomplete e no gerenciador de contatos.
@@ -347,14 +349,12 @@ Equipes agrupam contatos e sincronizam com **Grupos do Google Workspace**.
 
 **Importante**: Equipes criam **Grupos** (Groups) no Google Workspace, não labels tradicionais de contatos.
 
-Quando você cria uma equipe:
-1. Um grupo é criado automaticamente no Google Workspace com o nome da equipe (ex: `equipe-vendas@seu-dominio.com.br`)
-2. Contatos vinculados à equipe são automaticamente adicionados ao grupo
-3. Remover contatos da equipe os remove do grupo no Google Workspace
+Quando voce cria uma equipe, ela e cadastrada no JSON local. A acao **Sincronizar equipes** cria no Google Workspace o grupo correspondente (ex: `equipe-vendas@seu-dominio.com.br`). Contatos vinculados sao adicionados ao grupo automaticamente durante o CRUD de contatos.
 
 **Restrições**:
 - Não é possível deletar uma equipe que possui contatos vinculados
-- Alterações no nome da equipe atualizam o grupo no Google Workspace automaticamente
+- Equipes nao podem ser editadas
+- Ao excluir uma equipe, o grupo e removido primeiro do Google Workspace; falhas mantem a equipe no JSON
 
 ## Build
 
