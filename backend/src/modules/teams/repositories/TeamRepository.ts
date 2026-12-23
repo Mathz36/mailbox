@@ -1,12 +1,13 @@
-import { join } from "node:path";
 import { JsonDatabase } from "../../../database/JsonDatabase.js";
+import { getDatabaseFilePath } from "../../../shared/utils/paths.js";
 import { Team } from "../entities/Team.js";
 
 export class TeamRepository {
-  private readonly database = new JsonDatabase<Team[]>(
-    join(process.cwd(), "src", "database", "teams.json"),
-    []
-  );
+  private readonly database: JsonDatabase<Team[]>;
+
+  constructor(filePath = getDatabaseFilePath("teams.json")) {
+    this.database = new JsonDatabase<Team[]>(filePath, []);
+  }
 
   async findAll(): Promise<Team[]> {
     const teams = await this.database.read();
@@ -26,20 +27,20 @@ export class TeamRepository {
   }
 
   async save(team: Team): Promise<Team> {
-    const teams = await this.findAll();
-    teams.push(team);
-    await this.database.write(teams);
+    await this.database.update((teams) => [...teams.map((item) => new Team(item)), team]);
     return team;
   }
 
   async update(team: Team): Promise<Team> {
-    const teams = await this.findAll();
-    await this.database.write(teams.map((item) => (item.id === team.id ? team : item)));
+    await this.database.update((teams) =>
+      teams.map((item) => (item.id === team.id ? team : new Team(item)))
+    );
     return team;
   }
 
   async delete(id: string): Promise<void> {
-    const teams = await this.findAll();
-    await this.database.write(teams.filter((team) => team.id !== id));
+    await this.database.update((teams) =>
+      teams.filter((team) => team.id !== id).map((item) => new Team(item))
+    );
   }
 }

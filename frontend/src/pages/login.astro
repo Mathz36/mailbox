@@ -14,45 +14,48 @@ import AppFooter from "../components/AppFooter.astro";
   </head>
   <body>
     <div class="flex min-h-screen flex-col bg-brand-50">
-    <main class="flex flex-1 items-center justify-center px-4 py-10">
-      <section class="w-full max-w-sm rounded-lg border border-brand-100 bg-white p-6 shadow-sm shadow-brand-100/60">
-        <div class="mb-6 flex flex-col items-center text-center">
-          <img src={mailboxLogo.src} alt="MAILBOX" class="h-14 w-14" />
-          <p class="mt-4 text-sm font-bold tracking-wide text-brand-600">MAILBOX</p>
-        </div>
+      <main class="flex flex-1 items-center justify-center px-4 py-10">
+        <section class="w-full max-w-sm rounded-lg border border-brand-100 bg-white p-6 shadow-sm shadow-brand-100/60">
+          <div class="mb-6 flex flex-col items-center text-center">
+            <img src={mailboxLogo.src} alt="MAILBOX" class="h-14 w-14" />
+            <p class="mt-4 text-sm font-bold tracking-wide text-brand-600">MAILBOX</p>
+          </div>
 
-        <h1 class="mb-8 text-left text-2xl font-bold text-brand-900">Entrar</h1>
+          <h1 class="mb-8 text-left text-2xl font-bold text-brand-900">Entrar</h1>
 
-        <form id="loginForm" class="space-y-4">
-          <label class="block space-y-1">
-            <span class="label">Usuário</span>
-            <input id="username" class="input" autocomplete="username" required />
-          </label>
-          <label class="block space-y-1">
-            <span class="label">Senha</span>
-            <div class="flex gap-2">
-              <input id="password" class="input" type="password" autocomplete="current-password" required />
-              <button id="togglePassword" class="btn-secondary shrink-0 px-3" type="button">Ver</button>
-            </div>
-          </label>
-          <button id="loginButton" class="btn-primary w-full">Entrar</button>
-        </form>
+          <form id="loginForm" class="space-y-4">
+            <label class="block space-y-1">
+              <span class="label">Usuário</span>
+              <input id="username" class="input" autocomplete="username" required />
+            </label>
+            <label class="block space-y-1">
+              <span class="label">Senha</span>
+              <div class="flex gap-2">
+                <input id="password" class="input" type="password" autocomplete="current-password" required />
+                <button id="togglePassword" class="btn-secondary shrink-0 px-3" type="button">Ver</button>
+              </div>
+            </label>
+            <button id="loginButton" class="btn-primary w-full">Entrar</button>
+          </form>
 
-        <a class="btn-secondary mt-3 w-full" href="/docs">Ver documentação</a>
+          <a class="btn-secondary mt-3 w-full" href="/docs">Ver documentação</a>
 
-        <p id="loginError" class="mt-4 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
-      </section>
-    </main>
-    <AppFooter />
+          <p id="loginError" class="mt-4 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+        </section>
+      </main>
+      <AppFooter />
     </div>
 
     <script>
-      const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
-      const form = document.querySelector("#loginForm");
-      const loginButton = document.querySelector("#loginButton");
-      const loginError = document.querySelector("#loginError");
-      const passwordInput = document.querySelector("#password");
-      const togglePassword = document.querySelector("#togglePassword");
+      import { getApiUrl } from "../lib/api";
+
+      const API = getApiUrl();
+      const form = document.querySelector<HTMLFormElement>("#loginForm");
+      const loginButton = document.querySelector<HTMLButtonElement>("#loginButton");
+      const loginError = document.querySelector<HTMLParagraphElement>("#loginError");
+      const usernameInput = document.querySelector<HTMLInputElement>("#username");
+      const passwordInput = document.querySelector<HTMLInputElement>("#password");
+      const togglePassword = document.querySelector<HTMLButtonElement>("#togglePassword");
 
       fetch(`${API}/auth/me`, { credentials: "include" })
         .then((response) => {
@@ -61,6 +64,7 @@ import AppFooter from "../components/AppFooter.astro";
         .catch(() => {});
 
       togglePassword?.addEventListener("click", () => {
+        if (!passwordInput) return;
         const isPassword = passwordInput.type === "password";
         passwordInput.type = isPassword ? "text" : "password";
         togglePassword.textContent = isPassword ? "Ocultar" : "Ver";
@@ -69,8 +73,10 @@ import AppFooter from "../components/AppFooter.astro";
       form?.addEventListener("submit", async (event) => {
         event.preventDefault();
         loginError?.classList.add("hidden");
-        loginButton.disabled = true;
-        loginButton.textContent = "Entrando...";
+        if (loginButton) {
+          loginButton.disabled = true;
+          loginButton.textContent = "Entrando...";
+        }
 
         try {
           const response = await fetch(`${API}/auth/login`, {
@@ -78,11 +84,11 @@ import AppFooter from "../components/AppFooter.astro";
             credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              username: document.querySelector("#username").value,
-              password: document.querySelector("#password").value
+              username: usernameInput?.value ?? "",
+              password: passwordInput?.value ?? ""
             })
           });
-          const data = await response.json().catch(() => ({}));
+          const data = (await response.json().catch(() => ({}))) as { message?: string };
 
           if (!response.ok) {
             throw new Error(data.message ?? "Não foi possível entrar.");
@@ -90,10 +96,12 @@ import AppFooter from "../components/AppFooter.astro";
 
           window.location.href = "/";
         } catch (error) {
-          loginButton.disabled = false;
-          loginButton.textContent = "Entrar";
+          if (loginButton) {
+            loginButton.disabled = false;
+            loginButton.textContent = "Entrar";
+          }
           if (loginError) {
-            loginError.textContent = error.message;
+            loginError.textContent = error instanceof Error ? error.message : "Não foi possível entrar.";
             loginError.classList.remove("hidden");
           }
         }

@@ -18,11 +18,50 @@ const directoryGroupScopes = [
   "https://www.googleapis.com/auth/admin.directory.group.member"
 ];
 
-type SharedContactEntry = {
+export type SharedContactEntry = {
   id?: string;
   editUrl?: string;
   xml: string;
 };
+
+export function decodeXml(value?: string): string {
+  return (value ?? "")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_match, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&quot;/g, "\"")
+    .replace(/&apos;/g, "'")
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
+}
+
+export function extractLinkHref(xml: string, rel: string): string | undefined {
+  for (const match of xml.matchAll(/<link\b([^>]*)\/?\s*>/g)) {
+    const attrs = match[1];
+    const relMatch = attrs.match(/\brel=["']([^"']+)["']/);
+    if (relMatch && decodeXml(relMatch[1]) === rel) {
+      const hrefMatch = attrs.match(/\bhref=["']([^"']+)["']/);
+      if (hrefMatch) {
+        return decodeXml(hrefMatch[1]);
+      }
+    }
+  }
+
+  return undefined;
+}
+
+export function parseSharedContactEntry(xml: string): SharedContactEntry {
+  const idMatch = xml.match(/<id>([\s\S]*?)<\/id>/);
+  return {
+    id: idMatch ? decodeXml(idMatch[1]) : undefined,
+    editUrl: extractLinkHref(xml, "edit"),
+    xml
+  };
+}
+
+export function parseSharedContactEntries(xml: string): SharedContactEntry[] {
+  return xml.match(/<entry[\s\S]*?<\/entry>/g)?.map((entryXml) => parseSharedContactEntry(entryXml)) ?? [];
+}
 
 export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProvider {
   constructor(private readonly syncLogRepository = new SyncLogRepository()) {}
@@ -33,11 +72,11 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
     while (nextUrl) {
       const xml = await this.request(nextUrl, { method: "GET" });
-      const pageContacts = this.parseEntries(xml)
+      const pageContacts = parseSharedContactEntries(xml)
         .map((entry) => this.toDirectoryContact(entry))
         .filter((contact): contact is GoogleDirectoryContact => contact !== undefined);
       contacts.push(...pageContacts);
-      nextUrl = this.nextPageUrl(xml);
+      nextUrl = extractLinkHref(xml, "next");
     }
 
     return contacts;
@@ -77,11 +116,11 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     return Boolean(await this.findContactByEmail(email));
   }
 
-  async contactBelongsToLabel(contact: Contact, labelName: string): Promise<boolean> {
-    if (isLocalOnlyTeam(labelName) || labelName === "Everyone") return true;
+  async contactBelongsToGroup(contact: Contact, teamName: string): Promise<boolean> {
+    if (isLocalOnlyTeam(teamName)) return true;
 
     const directory = this.directory();
-    const groupEmail = this.groupEmail(labelName);
+    const groupEmail = this.groupEmail(teamName);
 
     try {
       await directory.members.get({ groupKey: groupEmail, memberKey: contact.email });
@@ -124,7 +163,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       },
       body: this.buildContactXml(contact)
     });
-    const created = this.parseEntry(xml);
+    const created = parseSharedContactEntry(xml);
 
     await this.log("syncContact", `Contato compartilhado ${contact.displayName} criado no Workspace`, {
       contactId: contact.id,
@@ -132,7 +171,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       domain: this.domain()
     });
 
-    return { resourceName: created?.id };
+    return { resourceName: created.id };
   }
 
   async updateContact(previousContact: Contact, nextContact: Contact): Promise<GoogleContactSyncResult> {
@@ -201,7 +240,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     });
   }
 
-  async teamLabelExists(team: Team): Promise<boolean> {
+  async teamGroupExists(team: Team): Promise<boolean> {
     if (isLocalOnlyTeam(team.name)) return false;
 
     const groupEmail = this.groupEmail(team.googleGroupName ?? team.name);
@@ -214,19 +253,19 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     }
   }
 
-  async syncTeamLabel(team: Team): Promise<void> {
+  async syncTeamGroup(team: Team): Promise<void> {
     if (isLocalOnlyTeam(team.name)) return;
 
     const groupEmail = await this.ensureGroup(team.name);
 
-    await this.log("syncTeamLabel", `Grupo ${groupEmail} sincronizado no Workspace`, {
+    await this.log("syncTeamGroup", `Grupo ${groupEmail} sincronizado no Workspace`, {
       teamId: team.id,
       groupEmail,
       domain: this.domain()
     });
   }
 
-  async deleteTeamLabel(team: Team): Promise<void> {
+  async deleteTeamGroup(team: Team): Promise<void> {
     if (isLocalOnlyTeam(team.name)) return;
 
     const groupEmail = this.groupEmail(team.googleGroupName ?? team.name);
@@ -239,46 +278,33 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       throw this.wrapDirectoryError(error, `Nao foi possivel excluir o grupo ${groupEmail}`);
     }
 
-    await this.log("deleteTeamLabel", `Grupo ${groupEmail} excluido do Workspace`, {
+    await this.log("deleteTeamGroup", `Grupo ${groupEmail} excluido do Workspace`, {
       teamId: team.id,
       groupEmail,
       domain: this.domain()
     });
   }
 
-  async addContactToLabel(contact: Contact, labelName: string): Promise<void> {
-    if (isLocalOnlyTeam(labelName)) return;
+  async addContactToGroup(contact: Contact, teamName: string): Promise<void> {
+    if (isLocalOnlyTeam(teamName)) return;
 
-    if (labelName === "Everyone") {
-      await this.log("addContactToLabel", `Contato ${contact.displayName} disponivel no diretorio compartilhado`, {
-        contactId: contact.id,
-        email: contact.email,
-        domain: this.domain()
-      });
-      return;
-    }
-
-    const groupEmail = await this.ensureGroup(labelName);
+    const groupEmail = await this.ensureGroup(teamName);
     await this.ensureGroupMember(groupEmail, contact.email);
 
-    await this.log("addContactToLabel", `Contato ${contact.displayName} adicionado ao grupo ${groupEmail}`, {
+    await this.log("addContactToGroup", `Contato ${contact.displayName} adicionado ao grupo ${groupEmail}`, {
       contactId: contact.id,
       email: contact.email,
       groupEmail
     });
   }
 
-  async removeContactFromLabel(contact: Contact, labelName: string): Promise<void> {
-    if (isLocalOnlyTeam(labelName)) return;
+  async removeContactFromGroup(contact: Contact, teamName: string): Promise<void> {
+    if (isLocalOnlyTeam(teamName)) return;
 
-    if (labelName === "Everyone") {
-      return;
-    }
-
-    const groupEmail = this.groupEmail(labelName);
+    const groupEmail = this.groupEmail(teamName);
     await this.removeGroupMember(groupEmail, contact.email);
 
-    await this.log("removeContactFromLabel", `Contato ${contact.displayName} removido do grupo ${groupEmail}`, {
+    await this.log("removeContactFromGroup", `Contato ${contact.displayName} removido do grupo ${groupEmail}`, {
       contactId: contact.id,
       email: contact.email,
       groupEmail
@@ -286,12 +312,20 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private async findContactByEmail(email: string): Promise<SharedContactEntry | undefined> {
-    const xml = await this.request(`${this.feedUrl()}?q=${encodeURIComponent(email)}&max-results=25`, {
-      method: "GET"
-    });
-    const entries = this.parseEntries(xml);
+    let nextUrl: string | undefined = `${this.feedUrl()}?q=${encodeURIComponent(email)}&max-results=100`;
+    let pagesVisited = 0;
 
-    return entries.find((entry) => this.entryHasEmail(entry.xml, email));
+    while (nextUrl && pagesVisited < 10) {
+      const xml = await this.request(nextUrl, { method: "GET" });
+      const entries = parseSharedContactEntries(xml);
+      const match = entries.find((entry) => this.entryHasEmail(entry.xml, email));
+      if (match) return match;
+
+      nextUrl = extractLinkHref(xml, "next");
+      pagesVisited += 1;
+    }
+
+    return undefined;
   }
 
   private async request(url: string, init: RequestInit): Promise<string> {
@@ -436,21 +470,9 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 </atom:entry>`;
   }
 
-  private parseEntries(xml: string): SharedContactEntry[] {
-    return xml.match(/<entry[\s\S]*?<\/entry>/g)?.map((entryXml) => this.parseEntry(entryXml)).filter(Boolean) ?? [];
-  }
-
-  private parseEntry(xml: string): SharedContactEntry {
-    return {
-      id: this.decodeXml(this.match(xml, /<id>([\s\S]*?)<\/id>/)),
-      editUrl: this.decodeXml(this.match(xml, /<link[^>]+rel=["']edit["'][^>]+href=["']([^"']+)["']/)),
-      xml
-    };
-  }
-
   private entryHasEmail(xml: string, email: string): boolean {
     const addresses = [...xml.matchAll(/<gd:email[^>]+address=["']([^"']+)["']/g)].map((match) =>
-      this.decodeXml(match[1]).toLowerCase()
+      decodeXml(match[1]).toLowerCase()
     );
 
     return addresses.includes(email.toLowerCase());
@@ -458,25 +480,21 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
   private toDirectoryContact(entry: SharedContactEntry): GoogleDirectoryContact | undefined {
     const emailTags = [...entry.xml.matchAll(/<gd:email\b([^>]*)\/?\s*>/g)].map((match) => ({
-      email: this.decodeXml(this.match(match[1], /\baddress=["']([^"']+)["']/)),
+      email: decodeXml(this.match(match[1], /\baddress=["']([^"']+)["']/)),
       primary: /\bprimary=["']true["']/i.test(match[1])
     }));
     const selectedEmail = emailTags.find((item) => item.primary)?.email ?? emailTags[0]?.email;
 
     if (!selectedEmail) return undefined;
 
-    const fullName = this.decodeXml(this.match(entry.xml, /<gd:fullName>([\s\S]*?)<\/gd:fullName>/));
-    const title = this.decodeXml(this.match(entry.xml, /<title[^>]*>([\s\S]*?)<\/title>/));
+    const fullName = decodeXml(this.match(entry.xml, /<gd:fullName>([\s\S]*?)<\/gd:fullName>/));
+    const title = decodeXml(this.match(entry.xml, /<title[^>]*>([\s\S]*?)<\/title>/));
 
     return {
       resourceName: entry.id,
       displayName: (fullName || title || selectedEmail.split("@")[0]).trim(),
       email: selectedEmail.trim().toLowerCase()
     };
-  }
-
-  private nextPageUrl(xml: string): string | undefined {
-    return this.decodeXml(this.match(xml, /<link[^>]+rel=["']next["'][^>]+href=["']([^"']+)["']/));
   }
 
   private match(value: string, pattern: RegExp): string | undefined {
@@ -488,7 +506,12 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private domain(): string {
-    return process.env.GOOGLE_WORKSPACE_DOMAIN ?? "dominio.com.br";
+    const configuredDomain = process.env.GOOGLE_WORKSPACE_DOMAIN?.trim();
+    if (!configuredDomain) {
+      throw new AppError("Variavel de ambiente GOOGLE_WORKSPACE_DOMAIN nao configurada", 500);
+    }
+
+    return configuredDomain;
   }
 
   private privateKey(): string | undefined {
@@ -525,15 +548,6 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&apos;");
-  }
-
-  private decodeXml(value?: string): string {
-    return (value ?? "")
-      .replace(/&quot;/g, "\"")
-      .replace(/&apos;/g, "'")
-      .replace(/&gt;/g, ">")
-      .replace(/&lt;/g, "<")
-      .replace(/&amp;/g, "&");
   }
 
   private async log(action: string, message: string, metadata?: Record<string, unknown>): Promise<void> {

@@ -27,19 +27,26 @@ export class DeleteTeamService {
       throw new AppError("Nao e possivel excluir uma equipe com contatos vinculados", 409);
     }
 
-    if (!(await this.googleContactsProvider.teamLabelExists(team))) {
-      throw new AppError(`Grupo da equipe ${team.name} nao encontrado no diretorio do Google Workspace`, 409);
+    const existsInWorkspace = await this.googleContactsProvider.teamGroupExists(team);
+    if (!existsInWorkspace) {
+      if (team.googleGroupName) {
+        throw new AppError(`Grupo da equipe ${team.name} nao encontrado no diretorio do Google Workspace`, 409);
+      }
+
+      // Equipe criada apenas localmente (nunca sincronizada no Workspace) pode ser excluida localmente.
+      await this.teamRepository.delete(id);
+      return;
     }
 
     let deletedFromWorkspace = false;
     try {
-      await this.googleContactsProvider.deleteTeamLabel(team);
+      await this.googleContactsProvider.deleteTeamGroup(team);
       deletedFromWorkspace = true;
       await this.teamRepository.delete(id);
     } catch (error) {
       if (deletedFromWorkspace) {
         try {
-          await this.googleContactsProvider.syncTeamLabel(team);
+          await this.googleContactsProvider.syncTeamGroup(team);
         } catch {
           // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
         }

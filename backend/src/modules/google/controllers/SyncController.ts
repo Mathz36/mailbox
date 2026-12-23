@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { SyncAllContactsService } from "../services/SyncAllContactsService.js";
 import { SyncContactService } from "../services/SyncContactService.js";
-import { SyncTeamLabelsService } from "../services/SyncTeamLabelsService.js";
+import { SyncTeamGroupsService } from "../services/SyncTeamGroupsService.js";
 import { ClearSyncLogsService } from "../../sync/services/ClearSyncLogsService.js";
 import { ListSyncLogsService } from "../../sync/services/ListSyncLogsService.js";
 import { listSyncLogsSchema } from "../../sync/schemas/syncLogSchemas.js";
@@ -24,14 +24,14 @@ export class SyncController {
   }
 
   async teams(_request: Request, response: Response): Promise<Response> {
-    const result = await new SyncTeamLabelsService().execute();
+    const result = await new SyncTeamGroupsService().execute();
     return response.json(result);
   }
 
   async all(_request: Request, response: Response): Promise<Response> {
-    const labels = await new SyncTeamLabelsService().execute();
+    const groups = await new SyncTeamGroupsService().execute();
     const contacts = await new SyncAllContactsService().execute();
-    return response.json({ labels, contacts });
+    return response.json({ groups, contacts });
   }
 
   async logs(request: Request, response: Response): Promise<Response> {

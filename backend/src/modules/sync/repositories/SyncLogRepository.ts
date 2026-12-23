@@ -1,12 +1,13 @@
-import { join } from "node:path";
 import { JsonDatabase } from "../../../database/JsonDatabase.js";
+import { getDatabaseFilePath } from "../../../shared/utils/paths.js";
 import { SyncLog } from "../entities/SyncLog.js";
 
 export class SyncLogRepository {
-  private readonly database = new JsonDatabase<SyncLog[]>(
-    join(process.cwd(), "src", "database", "sync-logs.json"),
-    []
-  );
+  private readonly database: JsonDatabase<SyncLog[]>;
+
+  constructor(filePath = getDatabaseFilePath("sync-logs.json")) {
+    this.database = new JsonDatabase<SyncLog[]>(filePath, []);
+  }
 
   async findAll(): Promise<SyncLog[]> {
     const logs = await this.database.read();
@@ -14,9 +15,7 @@ export class SyncLogRepository {
   }
 
   async save(log: SyncLog): Promise<SyncLog> {
-    const logs = await this.findAll();
-    logs.unshift(log);
-    await this.database.write(logs);
+    await this.database.update((logs) => [log, ...logs.map((item) => new SyncLog(item))]);
     return log;
   }
 

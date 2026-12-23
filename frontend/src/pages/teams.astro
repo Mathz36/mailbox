@@ -24,7 +24,7 @@ import AppLayout from "../layouts/AppLayout.astro";
             <th class="th">Slug</th>
             <th class="th">Status</th>
             <th class="th">Contatos</th>
-            <th class="th">Acoes</th>
+            <th class="th">Ações</th>
           </tr>
         </thead>
         <tbody id="teamsTable"></tbody>
@@ -34,51 +34,51 @@ import AppLayout from "../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  // @ts-nocheck
-  const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
-  let teams = [];
-  const table = document.querySelector("#teamsTable");
-  const form = document.querySelector("#teamForm");
-  const errorBox = document.querySelector("#teamError");
+  import { api, escapeHtml, waitForAuth } from "../lib/api";
 
-  async function api(path, options = {}) {
-    let response;
-    try {
-      response = await fetch(`${API}${path}`, {
-        headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
-        credentials: "include",
-        ...options
-      });
-    } catch {
-      throw new Error("API indisponível. Verifique a conexão e tente novamente.");
-    }
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
-      throw new Error(error.message);
-    }
-    return response.status === 204 ? null : response.json();
-  }
+  type Team = {
+    id: string;
+    name: string;
+    slug: string;
+    active: boolean;
+    contactsCount?: number;
+  };
+
+  let teams: Team[] = [];
+  const table = document.querySelector<HTMLTableSectionElement>("#teamsTable")!;
+  const form = document.querySelector<HTMLFormElement>("#teamForm")!;
+  const teamNameInput = document.querySelector<HTMLInputElement>("#teamName")!;
+  const teamActiveSelect = document.querySelector<HTMLSelectElement>("#teamActive")!;
+  const errorBox = document.querySelector<HTMLParagraphElement>("#teamError")!;
 
   function render() {
-    table.innerHTML = teams.map((team) => `
+    table.innerHTML =
+      teams
+        .map(
+          (team) => `
       <tr>
-        <td class="td font-medium">${team.name}</td>
-        <td class="td">${team.slug}</td>
-        <td class="td">${team.name.toUpperCase() === "SEM-EQUIPE" ? "Somente local" : (team.active ? "Ativa" : "Inativa")}</td>
-        <td class="td">${team.contactsCount ?? 0}</td>
+        <td class="td font-medium">${escapeHtml(team.name)}</td>
+        <td class="td">${escapeHtml(team.slug)}</td>
+        <td class="td">${team.name.toUpperCase() === "SEM-EQUIPE" ? "Somente local" : team.active ? "Ativa" : "Inativa"}</td>
+        <td class="td">${escapeHtml(team.contactsCount ?? 0)}</td>
         <td class="td">
           <div class="flex gap-2">
-            ${team.name.toUpperCase() === "SEM-EQUIPE"
-              ? `<span class="text-sm text-slate-500">Gerenciada automaticamente</span>`
-              : `<button class="btn-danger" data-delete="${team.id}">Excluir</button>`}
+            ${
+              team.name.toUpperCase() === "SEM-EQUIPE"
+                ? `<span class="text-sm text-slate-500">Gerenciada automaticamente</span>`
+                : `<button class="btn-danger" data-delete="${escapeHtml(team.id)}">Excluir</button>`
+            }
           </div>
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="5" class="td text-center">Nenhuma equipe cadastrada.</td></tr>`;
+    `
+        )
+        .join("") || `<tr><td colspan="5" class="td text-center">Nenhuma equipe cadastrada.</td></tr>`;
   }
 
   async function load() {
-    teams = await api("/teams");
+    if (!(await waitForAuth())) return;
+    teams = await api<Team[]>("/teams");
     render();
   }
 
@@ -86,8 +86,8 @@ import AppLayout from "../layouts/AppLayout.astro";
     event.preventDefault();
     errorBox.classList.add("hidden");
     const payload = {
-      name: document.querySelector("#teamName").value,
-      active: document.querySelector("#teamActive").value === "true"
+      name: teamNameInput.value,
+      active: teamActiveSelect.value === "true"
     };
 
     try {
@@ -98,13 +98,13 @@ import AppLayout from "../layouts/AppLayout.astro";
       form.reset();
       await load();
     } catch (error) {
-      errorBox.textContent = error.message;
+      errorBox.textContent = error instanceof Error ? error.message : "Erro ao salvar equipe.";
       errorBox.classList.remove("hidden");
     }
   });
 
   table.addEventListener("click", async (event) => {
-    const button = event.target.closest("button");
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
     if (!button) return;
     const deleteId = button.dataset.delete;
 
@@ -114,7 +114,8 @@ import AppLayout from "../layouts/AppLayout.astro";
         await load();
       }
     } catch (error) {
-      alert(error.message);
+      errorBox.textContent = error instanceof Error ? error.message : "Erro ao excluir equipe.";
+      errorBox.classList.remove("hidden");
     }
   });
 

@@ -19,7 +19,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     <div class="flex flex-wrap gap-3">
       <button id="importDirectory" class="btn-primary">Importar contatos do diretório</button>
       <button id="syncContacts" class="btn-primary">Sincronizar contatos</button>
-      <button id="syncTeams" class="btn-secondary">Sincronizar marcadores/equipes</button>
+      <button id="syncTeams" class="btn-secondary">Sincronizar grupos/equipes</button>
       <button id="syncAll" class="btn-secondary">Sincronizar tudo</button>
     </div>
     <p id="syncFeedback" class="mt-4 hidden rounded-md px-3 py-2 text-sm"></p>
@@ -51,9 +51,12 @@ import AppLayout from "../layouts/AppLayout.astro";
         <select id="filterAction" class="input">
           <option value="">Todas as ações</option>
           <option value="syncContact">Sincronizar contato</option>
-          <option value="syncTeamLabel">Sincronizar marcador</option>
-          <option value="deleteTeamLabel">Excluir grupo</option>
-          <option value="addContactToLabel">Adicionar ao marcador</option>
+          <option value="updateContact">Atualizar contato</option>
+          <option value="deleteContact">Excluir contato</option>
+          <option value="syncTeamGroup">Sincronizar grupo</option>
+          <option value="deleteTeamGroup">Excluir grupo</option>
+          <option value="addContactToGroup">Adicionar ao grupo</option>
+          <option value="removeContactFromGroup">Remover do grupo</option>
           <option value="importDirectoryContacts">Importar diretório</option>
         </select>
       </label>
@@ -87,43 +90,88 @@ import AppLayout from "../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  // @ts-nocheck
-  const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
-  const logs = document.querySelector("#logs");
-  const feedback = document.querySelector("#syncFeedback");
-  const pageInfo = document.querySelector("#pageInfo");
-  const logSummary = document.querySelector("#logSummary");
-  const clearLogsButton = document.querySelector("#clearLogs");
+  import { api, debounce, escapeHtml, formatDate, waitForAuth } from "../lib/api";
+
+  type Pagination = {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  };
+
+  type SyncLogItem = {
+    createdAt: string;
+    action: string;
+    actionLabel?: string;
+    status: string;
+    message: string;
+  };
+
+  type SyncLogsResponse = {
+    items: SyncLogItem[];
+    pagination: Pagination;
+  };
+
+  type WorkspaceStatus = {
+    connected: boolean;
+    domain: string | null;
+    message: string;
+  };
+
+  type ImportDirectoryResult = {
+    added: number;
+    updated: number;
+    removed: number;
+    assignedToTeams: number;
+    assignedToNoTeam: number;
+    ignored: number;
+  };
+
+  type BatchResult = {
+    total: number;
+    synced: number;
+    failed: number;
+  };
+
+  const logs = document.querySelector<HTMLDivElement>("#logs")!;
+  const feedback = document.querySelector<HTMLParagraphElement>("#syncFeedback")!;
+  const pageInfo = document.querySelector<HTMLSpanElement>("#pageInfo")!;
+  const logSummary = document.querySelector<HTMLParagraphElement>("#logSummary")!;
+  const googleStatus = document.querySelector<HTMLParagraphElement>("#googleStatus")!;
+  const clearLogsButton = document.querySelector<HTMLButtonElement>("#clearLogs")!;
+  const previousPageButton = document.querySelector<HTMLButtonElement>("#previousPage")!;
+  const nextPageButton = document.querySelector<HTMLButtonElement>("#nextPage")!;
+  const filterDate = document.querySelector<HTMLInputElement>("#filterDate")!;
+  const filterContact = document.querySelector<HTMLInputElement>("#filterContact")!;
+  const filterAction = document.querySelector<HTMLSelectElement>("#filterAction")!;
+  const filterStatus = document.querySelector<HTMLSelectElement>("#filterStatus")!;
+  const filterLimit = document.querySelector<HTMLSelectElement>("#filterLimit")!;
+
   const syncButtons = [
-    document.querySelector("#importDirectory"),
-    document.querySelector("#syncContacts"),
-    document.querySelector("#syncTeams"),
-    document.querySelector("#syncAll")
+    document.querySelector<HTMLButtonElement>("#importDirectory")!,
+    document.querySelector<HTMLButtonElement>("#syncContacts")!,
+    document.querySelector<HTMLButtonElement>("#syncTeams")!,
+    document.querySelector<HTMLButtonElement>("#syncAll")!
   ];
+
   let currentPage = 1;
-  let pagination = null;
+  let pagination: Pagination | null = null;
+  let logsRequestId = 0;
 
-  const formatDate = (value) => new Date(value).toLocaleString("pt-BR");
-  const statusLabel = (status) => ({
-    success: "Sucesso",
-    error: "Erro"
-  })[status] ?? status;
+  const statusLabel = (status: string) =>
+    ({
+      success: "Sucesso",
+      error: "Erro"
+    })[status] ?? status;
 
-  async function api(path, options = {}) {
-    const response = await fetch(`${API}${path}`, { credentials: "include", ...options });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
-      throw new Error(error.message);
-    }
-    return response.status === 204 ? null : response.json();
-  }
-
-  function showFeedback(message, ok = true) {
+  function showFeedback(message: string, ok = true) {
     feedback.textContent = message;
     feedback.className = `mt-4 rounded-md px-3 py-2 text-sm ${ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`;
   }
 
-  function setSyncLoading(activeButton, loading) {
+  function setSyncLoading(activeButton: HTMLButtonElement | null, loading: boolean) {
     syncButtons.forEach((button) => {
       button.disabled = loading;
     });
@@ -131,34 +179,31 @@ import AppLayout from "../layouts/AppLayout.astro";
     if (!activeButton) return;
 
     if (loading) {
-      activeButton.dataset.defaultText = activeButton.textContent;
+      activeButton.dataset.defaultText = activeButton.textContent ?? "";
       activeButton.textContent = "Sincronizando...";
       return;
     }
 
-    activeButton.textContent = activeButton.dataset.defaultText;
+    activeButton.textContent = activeButton.dataset.defaultText ?? activeButton.textContent;
   }
 
   function buildLogQuery() {
     const params = new URLSearchParams();
-    const date = document.querySelector("#filterDate").value;
-    const contact = document.querySelector("#filterContact").value;
-    const action = document.querySelector("#filterAction").value;
-    const status = document.querySelector("#filterStatus").value;
-    const limit = document.querySelector("#filterLimit").value;
-
-    if (date) params.set("date", date);
-    if (contact) params.set("contact", contact);
-    if (action) params.set("action", action);
-    if (status) params.set("status", status);
-    params.set("limit", limit);
-    params.set("page", currentPage);
+    if (filterDate.value) params.set("date", filterDate.value);
+    if (filterContact.value) params.set("contact", filterContact.value);
+    if (filterAction.value) params.set("action", filterAction.value);
+    if (filterStatus.value) params.set("status", filterStatus.value);
+    params.set("limit", filterLimit.value);
+    params.set("page", String(currentPage));
 
     return params.toString();
   }
 
   async function loadLogs() {
-    const data = await api(`/sync/logs?${buildLogQuery()}`);
+    const requestId = ++logsRequestId;
+    const data = await api<SyncLogsResponse>(`/sync/logs?${buildLogQuery()}`);
+    if (requestId !== logsRequestId) return;
+
     pagination = data.pagination;
     const items = data.items ?? [];
 
@@ -173,44 +218,35 @@ import AppLayout from "../layouts/AppLayout.astro";
           </tr>
         </thead>
         <tbody>
-          ${items.map((log) => `
+          ${
+            items
+              .map(
+                (log) => `
             <tr>
-              <td class="td">${formatDate(log.createdAt)}</td>
-              <td class="td">${log.actionLabel ?? log.action}</td>
-              <td class="td">${statusLabel(log.status)}</td>
-              <td class="td">${log.message}</td>
+              <td class="td">${escapeHtml(formatDate(log.createdAt))}</td>
+              <td class="td">${escapeHtml(log.actionLabel ?? log.action)}</td>
+              <td class="td">${escapeHtml(statusLabel(log.status))}</td>
+              <td class="td">${escapeHtml(log.message)}</td>
             </tr>
-          `).join("") || `<tr><td colspan="4" class="td text-center">Nenhum log registrado.</td></tr>`}
+          `
+              )
+              .join("") || `<tr><td colspan="4" class="td text-center">Nenhum log registrado.</td></tr>`
+          }
         </tbody>
       </table>
     `;
 
     logSummary.textContent = `${pagination.total} registro(s) encontrado(s)`;
     pageInfo.textContent = `Página ${pagination.page} de ${pagination.totalPages}`;
-    document.querySelector("#previousPage").disabled = !pagination.hasPreviousPage;
-    document.querySelector("#nextPage").disabled = !pagination.hasNextPage;
+    previousPageButton.disabled = !pagination.hasPreviousPage;
+    nextPageButton.disabled = !pagination.hasNextPage;
   }
 
   async function loadGoogleStatus() {
-    const status = await api("/google/workspace/status");
-    document.querySelector("#googleStatus").textContent = status.connected
+    const status = await api<WorkspaceStatus>("/google/workspace/status");
+    googleStatus.textContent = status.connected
       ? `Google Workspace conectado ao domínio ${status.domain}`
       : status.message;
-  }
-
-  async function run(path, message, activeButton) {
-    setSyncLoading(activeButton, true);
-
-    try {
-      await api(path, { method: "POST" });
-      showFeedback(message);
-      currentPage = 1;
-      await loadLogs();
-    } catch (error) {
-      showFeedback(error.message, false);
-    } finally {
-      setSyncLoading(activeButton, false);
-    }
   }
 
   function resetAndLoadLogs() {
@@ -230,55 +266,114 @@ import AppLayout from "../layouts/AppLayout.astro";
       showFeedback("Logs limpos.");
       await loadLogs();
     } catch (error) {
-      showFeedback(error.message, false);
+      showFeedback(error instanceof Error ? error.message : "Erro ao limpar logs.", false);
     } finally {
       clearLogsButton.disabled = false;
       clearLogsButton.textContent = "Limpar logs";
     }
   }
 
-  document.querySelector("#syncContacts").addEventListener("click", (event) =>
-    run("/sync/contacts", "Contatos sincronizados.", event.currentTarget)
-  );
-  document.querySelector("#syncTeams").addEventListener("click", (event) =>
-    run("/sync/teams", "Marcadores sincronizados.", event.currentTarget)
-  );
-  document.querySelector("#syncAll").addEventListener("click", (event) =>
-    run("/sync/all", "Sincronização completa executada.", event.currentTarget)
-  );
-  document.querySelector("#importDirectory").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
+  document.querySelector<HTMLButtonElement>("#syncContacts")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    setSyncLoading(button, true);
+    try {
+      const result = await api<BatchResult>("/sync/contacts", { method: "POST" });
+      const ok = result.failed === 0;
+      showFeedback(
+        `Contatos sincronizados: ${result.synced} de ${result.total}${result.failed ? ` (${result.failed} falha(s) registrada(s) nos logs)` : ""}.`,
+        ok
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      showFeedback(error instanceof Error ? error.message : "Erro ao sincronizar contatos.", false);
+    } finally {
+      setSyncLoading(button, false);
+    }
+  });
+
+  document.querySelector<HTMLButtonElement>("#syncTeams")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    setSyncLoading(button, true);
+    try {
+      const result = await api<BatchResult>("/sync/teams", { method: "POST" });
+      const ok = result.failed === 0;
+      showFeedback(
+        `Grupos sincronizados: ${result.synced} de ${result.total}${result.failed ? ` (${result.failed} falha(s) registrada(s) nos logs)` : ""}.`,
+        ok
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      showFeedback(error instanceof Error ? error.message : "Erro ao sincronizar grupos.", false);
+    } finally {
+      setSyncLoading(button, false);
+    }
+  });
+
+  document.querySelector<HTMLButtonElement>("#syncAll")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    setSyncLoading(button, true);
+    try {
+      const result = await api<{ groups: BatchResult; contacts: BatchResult }>("/sync/all", { method: "POST" });
+      const totalFailed = result.groups.failed + result.contacts.failed;
+      showFeedback(
+        `Sincronização concluída: ${result.groups.synced}/${result.groups.total} grupo(s) e ${result.contacts.synced}/${result.contacts.total} contato(s)${totalFailed ? ` (${totalFailed} falha(s) registrada(s) nos logs)` : ""}.`,
+        totalFailed === 0
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      showFeedback(error instanceof Error ? error.message : "Erro na sincronização completa.", false);
+    } finally {
+      setSyncLoading(button, false);
+    }
+  });
+
+  document.querySelector<HTMLButtonElement>("#importDirectory")?.addEventListener("click", async (event) => {
+    if (!confirm("Importar contatos do diretório do Google Workspace? A lista local será substituída pelo estado atual do diretório.")) {
+      return;
+    }
+
+    const button = event.currentTarget as HTMLButtonElement;
     setSyncLoading(button, true);
 
     try {
-      const result = await api("/sync/directory", { method: "POST" });
+      const result = await api<ImportDirectoryResult>("/sync/directory", { method: "POST" });
       showFeedback(
         `Diretório importado: ${result.added} novo(s), ${result.updated} atualizado(s), ${result.removed} removido(s), ${result.assignedToTeams} vinculado(s) a equipes, ${result.assignedToNoTeam} em SEM-EQUIPE e ${result.ignored} interno(s) ignorado(s).`
       );
       currentPage = 1;
       await loadLogs();
     } catch (error) {
-      showFeedback(error.message, false);
+      showFeedback(error instanceof Error ? error.message : "Erro ao importar diretório.", false);
     } finally {
       setSyncLoading(button, false);
     }
   });
-  document.querySelector("#reloadLogs").addEventListener("click", loadLogs);
-  clearLogsButton.addEventListener("click", clearLogs);
-  document.querySelector("#filterDate").addEventListener("change", resetAndLoadLogs);
-  document.querySelector("#filterContact").addEventListener("input", resetAndLoadLogs);
-  document.querySelector("#filterAction").addEventListener("change", resetAndLoadLogs);
-  document.querySelector("#filterStatus").addEventListener("change", resetAndLoadLogs);
-  document.querySelector("#filterLimit").addEventListener("change", resetAndLoadLogs);
-  document.querySelector("#previousPage").addEventListener("click", () => {
+
+  document.querySelector("#reloadLogs")?.addEventListener("click", () => loadLogs().catch(console.error));
+  clearLogsButton.addEventListener("click", () => clearLogs().catch(console.error));
+  filterDate.addEventListener("change", resetAndLoadLogs);
+  filterContact.addEventListener("input", debounce(resetAndLoadLogs, 250));
+  filterAction.addEventListener("change", resetAndLoadLogs);
+  filterStatus.addEventListener("change", resetAndLoadLogs);
+  filterLimit.addEventListener("change", resetAndLoadLogs);
+  previousPageButton.addEventListener("click", () => {
     if (!pagination?.hasPreviousPage) return;
     currentPage -= 1;
     loadLogs().catch(console.error);
   });
-  document.querySelector("#nextPage").addEventListener("click", () => {
+  nextPageButton.addEventListener("click", () => {
     if (!pagination?.hasNextPage) return;
     currentPage += 1;
     loadLogs().catch(console.error);
   });
-  Promise.all([loadGoogleStatus(), loadLogs()]).catch(console.error);
+
+  async function init() {
+    if (!(await waitForAuth())) return;
+    await Promise.all([loadGoogleStatus(), loadLogs()]);
+  }
+
+  init().catch(console.error);
 </script>

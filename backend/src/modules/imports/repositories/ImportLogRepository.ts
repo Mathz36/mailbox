@@ -1,12 +1,13 @@
-import { join } from "node:path";
 import { JsonDatabase } from "../../../database/JsonDatabase.js";
+import { getDatabaseFilePath } from "../../../shared/utils/paths.js";
 import { ImportLog } from "../entities/ImportLog.js";
 
 export class ImportLogRepository {
-  private readonly database = new JsonDatabase<ImportLog[]>(
-    join(process.cwd(), "src", "database", "import-logs.json"),
-    []
-  );
+  private readonly database: JsonDatabase<ImportLog[]>;
+
+  constructor(filePath = getDatabaseFilePath("import-logs.json")) {
+    this.database = new JsonDatabase<ImportLog[]>(filePath, []);
+  }
 
   async findAll(): Promise<ImportLog[]> {
     const logs = await this.database.read();
@@ -14,9 +15,7 @@ export class ImportLogRepository {
   }
 
   async save(log: ImportLog): Promise<ImportLog> {
-    const logs = await this.findAll();
-    logs.unshift(log);
-    await this.database.write(logs);
+    await this.database.update((logs) => [log, ...logs.map((item) => new ImportLog(item))]);
     return log;
   }
 }

@@ -15,8 +15,9 @@ import AppLayout from "../layouts/AppLayout.astro";
         <option value="false">Inativos</option>
       </select>
       <button id="newContact" class="btn-primary">Adicionar</button>
-      <a id="exportContacts" class="btn-secondary" href="#">Exportar CSV</a>
+      <button id="exportContacts" type="button" class="btn-secondary">Exportar CSV</button>
     </div>
+    <p id="pageFeedback" class="mt-3 hidden rounded-md px-3 py-2 text-sm"></p>
   </section>
 
   <section class="panel mt-6 overflow-hidden">
@@ -62,7 +63,7 @@ import AppLayout from "../layouts/AppLayout.astro";
         <label class="space-y-1">
           <span class="label">Equipe</span>
           <select id="teamId" class="input">
-            <option value="">Sem equipe</option>
+            <option value="">SEM-EQUIPE</option>
           </select>
         </label>
         <label class="space-y-1">
@@ -82,55 +83,75 @@ import AppLayout from "../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  // @ts-nocheck
-  const API = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
-  let contacts = [];
-  let teams = [];
+  import { api, debounce, escapeHtml, getApiUrl, waitForAuth } from "../lib/api";
 
-  const table = document.querySelector("#contactsTable");
-  const dialog = document.querySelector("#contactDialog");
-  const form = document.querySelector("#contactForm");
-  const formError = document.querySelector("#formError");
-
-  const teamName = (id) => teams.find((team) => team.id === id)?.name ?? "-";
-  const showError = (message) => {
-    formError.textContent = message;
-    formError.classList.remove("hidden");
+  type Contact = {
+    id: string;
+    code: string;
+    name: string;
+    displayName: string;
+    email: string;
+    teamId?: string;
+    active: boolean;
   };
 
-  async function api(path, options = {}) {
-    let response;
-    try {
-      response = await fetch(`${API}${path}`, {
-        headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
-        credentials: "include",
-        ...options
-      });
-    } catch {
-      throw new Error("API indisponível. Verifique a conexão e tente novamente.");
-    }
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: "Erro inesperado" }));
-      throw new Error(error.message);
-    }
-    return response.status === 204 ? null : response.json();
+  type Team = {
+    id: string;
+    name: string;
+  };
+
+  let contacts: Contact[] = [];
+  let teams: Team[] = [];
+  let contactsRequestId = 0;
+
+  const table = document.querySelector<HTMLTableSectionElement>("#contactsTable")!;
+  const dialog = document.querySelector<HTMLDialogElement>("#contactDialog")!;
+  const form = document.querySelector<HTMLFormElement>("#contactForm")!;
+  const formError = document.querySelector<HTMLParagraphElement>("#formError")!;
+  const pageFeedback = document.querySelector<HTMLParagraphElement>("#pageFeedback")!;
+  const searchInput = document.querySelector<HTMLInputElement>("#search")!;
+  const teamFilter = document.querySelector<HTMLSelectElement>("#teamFilter")!;
+  const statusFilter = document.querySelector<HTMLSelectElement>("#statusFilter")!;
+  const dialogTitle = document.querySelector<HTMLHeadingElement>("#dialogTitle")!;
+  const contactIdInput = document.querySelector<HTMLInputElement>("#contactId")!;
+  const codeInput = document.querySelector<HTMLInputElement>("#code")!;
+  const nameInput = document.querySelector<HTMLInputElement>("#name")!;
+  const emailInput = document.querySelector<HTMLInputElement>("#email")!;
+  const teamIdSelect = document.querySelector<HTMLSelectElement>("#teamId")!;
+  const activeSelect = document.querySelector<HTMLSelectElement>("#active")!;
+
+  const teamName = (id?: string) => teams.find((team) => team.id === id)?.name ?? "-";
+
+  function showFormError(message: string) {
+    formError.textContent = message;
+    formError.classList.remove("hidden");
+  }
+
+  function showPageFeedback(message: string, ok = true) {
+    pageFeedback.textContent = message;
+    pageFeedback.className = `mt-3 rounded-md px-3 py-2 text-sm ${ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`;
   }
 
   function fillTeamSelects() {
     const noTeam = teams.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
     const orderedTeams = noTeam ? [noTeam, ...teams.filter((team) => team.id !== noTeam.id)] : teams;
-    const options = orderedTeams.map((team) => `<option value="${team.id}">${team.name}</option>`).join("");
-    document.querySelector("#teamFilter").innerHTML = `<option value="">Todas as equipes</option>${options}`;
-    document.querySelector("#teamId").innerHTML = options;
+    const options = orderedTeams
+      .map((team) => `<option value="${escapeHtml(team.id)}">${escapeHtml(team.name)}</option>`)
+      .join("");
+    teamFilter.innerHTML = `<option value="">Todas as equipes</option>${options}`;
+    teamIdSelect.innerHTML = noTeam ? options : `<option value="">SEM-EQUIPE</option>${options}`;
   }
 
   function render() {
-    table.innerHTML = contacts.map((contact) => `
+    table.innerHTML =
+      contacts
+        .map(
+          (contact) => `
       <tr>
-        <td class="td font-medium">${contact.code}</td>
-        <td class="td">${contact.displayName}</td>
-        <td class="td">${contact.email}</td>
-        <td class="td">${teamName(contact.teamId)}</td>
+        <td class="td font-medium">${escapeHtml(contact.code)}</td>
+        <td class="td">${escapeHtml(contact.displayName)}</td>
+        <td class="td">${escapeHtml(contact.email)}</td>
+        <td class="td">${escapeHtml(teamName(contact.teamId))}</td>
         <td class="td">
           <span class="rounded-full px-2 py-1 text-xs font-medium ${contact.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}">
             ${contact.active ? "Ativo" : "Inativo"}
@@ -138,66 +159,93 @@ import AppLayout from "../layouts/AppLayout.astro";
         </td>
         <td class="td">
           <div class="flex flex-wrap gap-2">
-            <button class="btn-secondary" data-edit="${contact.id}">Editar</button>
-            <button class="btn-secondary" data-deactivate="${contact.id}">Desativar</button>
-            <button class="btn-danger" data-delete="${contact.id}">Excluir</button>
+            <button class="btn-secondary" data-edit="${escapeHtml(contact.id)}">Editar</button>
+            <button class="btn-secondary" data-sync="${escapeHtml(contact.id)}">Sincronizar</button>
+            <button class="btn-secondary" data-deactivate="${escapeHtml(contact.id)}">Desativar</button>
+            <button class="btn-danger" data-delete="${escapeHtml(contact.id)}">Excluir</button>
           </div>
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="6" class="td text-center">Nenhum contato encontrado.</td></tr>`;
+    `
+        )
+        .join("") || `<tr><td colspan="6" class="td text-center">Nenhum contato encontrado.</td></tr>`;
   }
 
   async function loadContacts() {
+    const requestId = ++contactsRequestId;
     const params = new URLSearchParams();
-    const q = document.querySelector("#search").value;
-    const teamId = document.querySelector("#teamFilter").value;
-    const active = document.querySelector("#statusFilter").value;
-    if (q) params.set("q", q);
-    if (teamId) params.set("teamId", teamId);
-    if (active) params.set("active", active);
-    contacts = await api(`/contacts?${params.toString()}`);
+    if (searchInput.value) params.set("q", searchInput.value);
+    if (teamFilter.value) params.set("teamId", teamFilter.value);
+    if (statusFilter.value) params.set("active", statusFilter.value);
+
+    const data = await api<Contact[]>(`/contacts?${params.toString()}`);
+    if (requestId !== contactsRequestId) return;
+    contacts = data;
     render();
   }
 
   async function load() {
-    teams = await api("/teams");
+    if (!(await waitForAuth())) return;
+    teams = await api<Team[]>("/teams");
     fillTeamSelects();
     await loadContacts();
   }
 
-  function openForm(contact = null) {
+  function openForm(contact: Contact | null = null) {
     form.reset();
     formError.classList.add("hidden");
-    document.querySelector("#dialogTitle").textContent = contact ? "Editar contato" : "Novo contato";
-    document.querySelector("#contactId").value = contact?.id ?? "";
-    document.querySelector("#code").value = contact?.code ?? "";
-    document.querySelector("#name").value = contact?.name ?? "";
-    document.querySelector("#email").value = contact?.email ?? "";
+    dialogTitle.textContent = contact ? "Editar contato" : "Novo contato";
+    contactIdInput.value = contact?.id ?? "";
+    codeInput.value = contact?.code ?? "";
+    nameInput.value = contact?.name ?? "";
+    emailInput.value = contact?.email ?? "";
     const noTeam = teams.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
-    document.querySelector("#teamId").value = contact?.teamId ?? noTeam?.id ?? "";
-    document.querySelector("#active").value = String(contact?.active ?? true);
+    teamIdSelect.value = contact?.teamId ?? noTeam?.id ?? "";
+    activeSelect.value = String(contact?.active ?? true);
     dialog.showModal();
   }
 
-  document.querySelector("#newContact").addEventListener("click", () => openForm());
-  document.querySelector("#exportContacts").addEventListener("click", (event) => {
-    event.preventDefault();
-    window.location.href = `${API}/contacts/export/csv`;
+  async function exportCsv() {
+    try {
+      const response = await fetch(`${getApiUrl()}/contacts/export/csv`, { credentials: "include" });
+      if (!response.ok) {
+        const error = (await response.json().catch(() => ({ message: "Não foi possível exportar CSV." }))) as {
+          message?: string;
+        };
+        throw new Error(error.message ?? "Não foi possível exportar CSV.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "contacts.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      showPageFeedback(error instanceof Error ? error.message : "Erro ao exportar CSV.", false);
+    }
+  }
+
+  document.querySelector("#newContact")?.addEventListener("click", () => openForm());
+  document.querySelector("#exportContacts")?.addEventListener("click", () => {
+    exportCsv().catch(console.error);
   });
-  document.querySelector("#cancelContact").addEventListener("click", () => dialog.close());
-  document.querySelector("#search").addEventListener("input", loadContacts);
-  document.querySelector("#teamFilter").addEventListener("change", loadContacts);
-  document.querySelector("#statusFilter").addEventListener("change", loadContacts);
+  document.querySelector("#cancelContact")?.addEventListener("click", () => dialog.close());
+  searchInput.addEventListener("input", debounce(() => loadContacts().catch(console.error), 250));
+  teamFilter.addEventListener("change", () => loadContacts().catch(console.error));
+  statusFilter.addEventListener("change", () => loadContacts().catch(console.error));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const id = document.querySelector("#contactId").value;
+    const id = contactIdInput.value;
     const payload = {
-      code: document.querySelector("#code").value,
-      name: document.querySelector("#name").value,
-      email: document.querySelector("#email").value,
-      teamId: document.querySelector("#teamId").value || undefined,
-      active: document.querySelector("#active").value === "true"
+      code: codeInput.value,
+      name: nameInput.value,
+      email: emailInput.value,
+      teamId: teamIdSelect.value || undefined,
+      active: activeSelect.value === "true"
     };
 
     try {
@@ -206,27 +254,47 @@ import AppLayout from "../layouts/AppLayout.astro";
         body: JSON.stringify(payload)
       });
       dialog.close();
+      teams = await api<Team[]>("/teams");
+      fillTeamSelects();
       await loadContacts();
     } catch (error) {
-      showError(error.message);
+      showFormError(error instanceof Error ? error.message : "Erro ao salvar contato.");
     }
   });
 
   table.addEventListener("click", async (event) => {
-    const button = event.target.closest("button");
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
     if (!button) return;
 
     const editId = button.dataset.edit;
+    const syncId = button.dataset.sync;
     const deactivateId = button.dataset.deactivate;
     const deleteId = button.dataset.delete;
 
     try {
-      if (editId) openForm(contacts.find((contact) => contact.id === editId));
-      if (deactivateId) await api(`/contacts/${deactivateId}/deactivate`, { method: "PATCH" });
-      if (deleteId && confirm("Excluir este contato?")) await api(`/contacts/${deleteId}`, { method: "DELETE" });
+      if (editId) {
+        openForm(contacts.find((contact) => contact.id === editId) ?? null);
+        return;
+      }
+      if (syncId) {
+        button.disabled = true;
+        button.textContent = "Sincronizando...";
+        await api(`/sync/contact/${syncId}`, { method: "POST" });
+        showPageFeedback("Contato sincronizado com o Google Workspace.");
+      }
+      if (deactivateId) {
+        await api(`/contacts/${deactivateId}/deactivate`, { method: "PATCH" });
+        showPageFeedback("Contato desativado.");
+      }
+      if (deleteId) {
+        if (!confirm("Excluir este contato?")) return;
+        await api(`/contacts/${deleteId}`, { method: "DELETE" });
+        showPageFeedback("Contato excluído.");
+      }
       await loadContacts();
     } catch (error) {
-      alert(error.message);
+      showPageFeedback(error instanceof Error ? error.message : "Erro ao processar ação.", false);
+      await loadContacts().catch(console.error);
     }
   });
 

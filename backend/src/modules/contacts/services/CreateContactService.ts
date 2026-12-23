@@ -38,6 +38,7 @@ export class CreateContactService {
     }
 
     let createdInDirectory = false;
+    let addedToGroup = false;
 
     try {
       const result = await this.googleContactsProvider.syncContact(contact);
@@ -48,23 +49,33 @@ export class CreateContactService {
       });
 
       if (!isLocalOnlyTeam(team.name)) {
-        await this.googleContactsProvider.addContactToLabel(contact, team.name);
+        await this.googleContactsProvider.addContactToGroup(contact, team.name);
+        addedToGroup = true;
+        if (!team.googleGroupName) {
+          team.update({ googleGroupName: team.name });
+          await this.teamRepository.update(team);
+        }
       }
 
       return await this.contactRepository.save(contact);
     } catch (error) {
       if (createdInDirectory) {
-        await this.rollbackDirectoryCreation(contact, team.name);
+        await this.rollbackDirectoryCreation(contact, team.name, addedToGroup);
       }
       throw error;
     }
   }
 
-  private async rollbackDirectoryCreation(contact: Contact, teamName: string): Promise<void> {
-    try {
-      if (!isLocalOnlyTeam(teamName)) {
-        await this.googleContactsProvider.removeContactFromLabel(contact, teamName);
+  private async rollbackDirectoryCreation(contact: Contact, teamName: string, addedToGroup: boolean): Promise<void> {
+    if (addedToGroup && !isLocalOnlyTeam(teamName)) {
+      try {
+        await this.googleContactsProvider.removeContactFromGroup(contact, teamName);
+      } catch {
+        // Continua a compensacao para remover o contato do diretorio mesmo se a remocao do grupo falhar.
       }
+    }
+
+    try {
       await this.googleContactsProvider.deleteContact(contact);
     } catch {
       // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.

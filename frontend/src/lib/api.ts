@@ -1,0 +1,77 @@
+export function getApiUrl(): string {
+  return import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
+}
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function formatDate(value: string | null | undefined, emptyFallback = "Nenhuma"): string {
+  return value ? new Date(value).toLocaleString("pt-BR") : emptyFallback;
+}
+
+export function debounce<Args extends unknown[]>(
+  fn: (...args: Args) => void,
+  delayMs = 250
+): (...args: Args) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: Args) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delayMs);
+  };
+}
+
+export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  const isFormData = options.body instanceof FormData;
+  const headers = new Headers(options.headers);
+  if (!isFormData && !headers.has("Content-Type") && options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${getApiUrl()}${path}`, {
+      ...options,
+      headers,
+      credentials: "include"
+    });
+  } catch {
+    throw new Error("API indisponível. Verifique a conexão e tente novamente.");
+  }
+
+  if (response.status === 401 && window.location.pathname !== "/login") {
+    window.location.href = "/login";
+    throw new Error("Sessão expirada.");
+  }
+
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({ message: "Erro inesperado" }))) as { message?: string };
+    throw new Error(error.message ?? "Erro inesperado");
+  }
+
+  if (response.status === 204) {
+    return null as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+declare global {
+  interface Window {
+    __mailboxAuthReady?: Promise<boolean>;
+  }
+}
+
+export async function waitForAuth(): Promise<boolean> {
+  if (window.__mailboxAuthReady) {
+    return window.__mailboxAuthReady;
+  }
+
+  const response = await fetch(`${getApiUrl()}/auth/me`, { credentials: "include" }).catch(() => null);
+  return Boolean(response?.ok);
+}

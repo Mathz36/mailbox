@@ -22,7 +22,7 @@ const currentPath = Astro.url.pathname;
     <title>{title}</title>
   </head>
   <body>
-    <div class="min-h-screen lg:flex">
+    <div id="appShell" class="min-h-screen opacity-0 transition-opacity duration-150 lg:flex">
       <aside class="border-b border-brand-100 bg-white lg:fixed lg:inset-y-0 lg:w-72 lg:border-b-0 lg:border-r">
         <div class="flex h-20 items-center border-b border-brand-100 px-6">
           <div>
@@ -63,35 +63,43 @@ const currentPath = Astro.url.pathname;
       </div>
     </div>
     <script>
-      const apiStatus = document.querySelector("#apiStatus");
-      const apiUrl = import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
-      const logoutButton = document.querySelector("#logoutButton");
+      import { getApiUrl } from "../lib/api";
 
-      fetch(`${apiUrl}/auth/me`, { credentials: "include" })
+      const apiStatus = document.querySelector<HTMLSpanElement>("#apiStatus");
+      const appShell = document.querySelector<HTMLDivElement>("#appShell");
+      const logoutButton = document.querySelector<HTMLButtonElement>("#logoutButton");
+      const apiUrl = getApiUrl();
+
+      window.__mailboxAuthReady = fetch(`${apiUrl}/auth/me`, { credentials: "include" })
         .then((response) => {
           if (!response.ok) {
             window.location.href = "/login";
-            return;
+            return false;
           }
 
           logoutButton?.classList.remove("hidden");
+          appShell?.classList.remove("opacity-0");
+          return true;
         })
         .catch(() => {
           window.location.href = "/login";
+          return false;
         });
 
       logoutButton?.addEventListener("click", async () => {
-        await fetch(`${apiUrl}/auth/logout`, { method: "POST", credentials: "include" });
+        await fetch(`${apiUrl}/auth/logout`, { method: "POST", credentials: "include" }).catch(() => undefined);
         window.location.href = "/login";
       });
 
       fetch(`${apiUrl}/health`, { credentials: "include" })
-        .then(() => {
+        .then((response) => {
+          if (!response.ok) throw new Error("API offline");
           if (apiStatus) apiStatus.textContent = "API online";
           apiStatus?.classList.add("bg-brand-100", "text-brand-700");
         })
         .catch(() => {
           if (apiStatus) apiStatus.textContent = "API offline";
+          apiStatus?.classList.remove("bg-brand-50", "text-brand-700");
           apiStatus?.classList.add("bg-red-50", "text-red-700");
         });
     </script>

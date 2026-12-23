@@ -1,5 +1,6 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
+import type { GoogleContactsProvider } from "../../google/providers/GoogleContactsProvider.js";
 import type { Team } from "../../teams/entities/Team.js";
 import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
@@ -18,7 +19,7 @@ export class UpdateContactService {
   constructor(
     private readonly contactRepository = new ContactRepository(),
     private readonly teamRepository = new TeamRepository(),
-    private readonly googleContactsProvider = createGoogleContactsProvider()
+    private readonly googleContactsProvider: GoogleContactsProvider = createGoogleContactsProvider()
   ) {}
 
   async execute(id: string, input: UpdateContactInput) {
@@ -53,32 +54,52 @@ export class UpdateContactService {
       }
     }
 
+    const nextCode = input.code !== undefined ? input.code.trim() : previousContact.code;
+    const nextName = input.name !== undefined ? input.name.trim() : previousContact.name;
+    const nextEmail = input.email !== undefined ? input.email.trim().toLowerCase() : previousContact.email;
+    const directoryFieldsChanged =
+      nextCode !== previousContact.code ||
+      nextName !== previousContact.name ||
+      nextEmail !== previousContact.email;
+    const emailChanged = nextEmail !== previousContact.email;
+    const teamChanged = previousTeam?.id !== nextTeam?.id;
+    const workspaceChangesRequired = directoryFieldsChanged || teamChanged;
+
+    if (!workspaceChangesRequired) {
+      contact.update(input);
+      return this.contactRepository.update(contact);
+    }
+
     await this.ensureContactExistsInWorkspace(previousContact, previousTeam);
 
-    if (input.email && input.email.trim().toLowerCase() !== previousContact.email) {
-      if (await this.googleContactsProvider.contactExists(input.email)) {
+    if (emailChanged) {
+      if (await this.googleContactsProvider.contactExists(nextEmail)) {
         throw new AppError("Ja existe um contato com este e-mail no diretorio do Google Workspace", 409);
       }
     }
 
     contact.update(input);
-    const emailChanged = previousContact.email !== contact.email;
-    const teamChanged = previousTeam?.id !== nextTeam?.id;
     const membershipChanged = emailChanged || teamChanged;
     let directoryUpdated = false;
     let membershipUpdated = false;
 
     try {
-      const result = await this.googleContactsProvider.updateContact(previousContact, contact);
-      directoryUpdated = true;
-      contact.update({
-        googleResourceName: result.resourceName ?? contact.googleResourceName,
-        lastSyncedAt: new Date().toISOString()
-      });
+      if (directoryFieldsChanged) {
+        const result = await this.googleContactsProvider.updateContact(previousContact, contact);
+        directoryUpdated = true;
+        contact.update({
+          googleResourceName: result.resourceName ?? contact.googleResourceName,
+          lastSyncedAt: new Date().toISOString()
+        });
+      }
 
       if (membershipChanged) {
         await this.syncGroupMembershipChange(previousContact, contact, previousTeam, nextTeam);
         membershipUpdated = true;
+        if (nextTeam && !isLocalOnlyTeam(nextTeam.name) && !nextTeam.googleGroupName) {
+          nextTeam.update({ googleGroupName: nextTeam.name });
+          await this.teamRepository.update(nextTeam);
+        }
       }
 
       return await this.contactRepository.update(contact);
@@ -99,7 +120,7 @@ export class UpdateContactService {
     }
 
     if (team && !isLocalOnlyTeam(team.name)) {
-      const belongsToGroup = await this.googleContactsProvider.contactBelongsToLabel(contact, team.name);
+      const belongsToGroup = await this.googleContactsProvider.contactBelongsToGroup(contact, team.name);
       if (!belongsToGroup) {
         throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409);
       }
@@ -112,25 +133,30 @@ export class UpdateContactService {
     previousTeam?: Team,
     nextTeam?: Team
   ): Promise<void> {
+    let removedFromPrevious = false;
+    let addedToNext = false;
+
     try {
       if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
-        await this.googleContactsProvider.removeContactFromLabel(previousContact, previousTeam.name);
+        await this.googleContactsProvider.removeContactFromGroup(previousContact, previousTeam.name);
+        removedFromPrevious = true;
       }
 
       if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
-        await this.googleContactsProvider.addContactToLabel(nextContact, nextTeam.name);
+        await this.googleContactsProvider.addContactToGroup(nextContact, nextTeam.name);
+        addedToNext = true;
       }
     } catch (error) {
-      if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
+      if (addedToNext && nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
         try {
-          await this.googleContactsProvider.removeContactFromLabel(nextContact, nextTeam.name);
+          await this.googleContactsProvider.removeContactFromGroup(nextContact, nextTeam.name);
         } catch {
           // Continua a compensacao tentando restaurar o grupo anterior.
         }
       }
-      if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
+      if (removedFromPrevious && previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
         try {
-          await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+          await this.googleContactsProvider.addContactToGroup(previousContact, previousTeam.name);
         } catch {
           // Preserva o erro original.
         }
@@ -146,15 +172,19 @@ export class UpdateContactService {
     previousTeam?: Team,
     nextTeam?: Team
   ): Promise<void> {
-    try {
-      if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
-        await this.googleContactsProvider.removeContactFromLabel(nextContact, nextTeam.name);
+    if (nextTeam && !isLocalOnlyTeam(nextTeam.name)) {
+      try {
+        await this.googleContactsProvider.removeContactFromGroup(nextContact, nextTeam.name);
+      } catch {
+        // Continua a compensacao tentando restaurar o grupo anterior.
       }
-      if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
-        await this.googleContactsProvider.addContactToLabel(previousContact, previousTeam.name);
+    }
+    if (previousTeam && !isLocalOnlyTeam(previousTeam.name)) {
+      try {
+        await this.googleContactsProvider.addContactToGroup(previousContact, previousTeam.name);
+      } catch {
+        // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
       }
-    } catch {
-      // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
     }
   }
 

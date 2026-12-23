@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import cors from "cors";
 import express from "express";
 import { authRoutes } from "./modules/auth/routes/authRoutes.js";
@@ -10,6 +9,7 @@ import { googleRoutes } from "./modules/google/routes/googleRoutes.js";
 import { syncRoutes } from "./modules/google/routes/syncRoutes.js";
 import { errorHandler } from "./shared/middlewares/errorHandler.js";
 import { requireAuth } from "./shared/middlewares/requireAuth.js";
+import { getOpenApiFilePath } from "./shared/utils/paths.js";
 
 export const app = express();
 
@@ -22,8 +22,7 @@ app.get("/api/health", (_request, response) => {
 
 app.get("/api/docs/openapi.yaml", async (_request, response, next) => {
   try {
-    const openApiPath = resolve(process.cwd(), "..", "docs", "openapi.yaml");
-    const content = await readFile(openApiPath, "utf8");
+    const content = await readFile(getOpenApiFilePath(), "utf8");
     response.type("application/yaml").send(content);
   } catch (error) {
     next(error);

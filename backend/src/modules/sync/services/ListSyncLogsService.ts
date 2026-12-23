@@ -10,6 +10,13 @@ export type ListSyncLogsFilters = {
   limit?: number;
 };
 
+const actionAliases: Record<string, string[]> = {
+  syncTeamGroup: ["syncTeamGroup", "syncTeamLabel"],
+  deleteTeamGroup: ["deleteTeamGroup", "deleteTeamLabel"],
+  addContactToGroup: ["addContactToGroup", "addContactToLabel"],
+  removeContactFromGroup: ["removeContactFromGroup", "removeContactFromLabel"]
+};
+
 export class ListSyncLogsService {
   constructor(private readonly syncLogRepository = new SyncLogRepository()) {}
 
@@ -17,6 +24,7 @@ export class ListSyncLogsService {
     const page = Math.max(filters.page ?? 1, 1);
     const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
     const contactSearch = filters.contact?.trim().toLocaleLowerCase("pt-BR");
+    const allowedActions = filters.action ? (actionAliases[filters.action] ?? [filters.action]) : undefined;
 
     const logs = (await this.syncLogRepository.findAll())
       .filter((log) => !filters.date || log.createdAt.startsWith(filters.date))
@@ -27,7 +35,7 @@ export class ListSyncLogsService {
           .toLocaleLowerCase("pt-BR");
         return searchableContactData.includes(contactSearch);
       })
-      .filter((log) => !filters.action || log.action === filters.action)
+      .filter((log) => !allowedActions || allowedActions.includes(log.action))
       .filter((log) => !filters.status || log.status === filters.status);
 
     const total = logs.length;

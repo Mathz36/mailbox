@@ -1,5 +1,6 @@
 import { AppError } from "../../../shared/errors/AppError.js";
 import { createGoogleContactsProvider } from "../../google/providers/createGoogleContactsProvider.js";
+import type { GoogleContactsProvider } from "../../google/providers/GoogleContactsProvider.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
 import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import type { Contact } from "../entities/Contact.js";
@@ -9,7 +10,7 @@ export class DeleteContactService {
   constructor(
     private readonly contactRepository = new ContactRepository(),
     private readonly teamRepository = new TeamRepository(),
-    private readonly googleContactsProvider = createGoogleContactsProvider()
+    private readonly googleContactsProvider: GoogleContactsProvider = createGoogleContactsProvider()
   ) {}
 
   async execute(id: string): Promise<void> {
@@ -28,7 +29,7 @@ export class DeleteContactService {
     }
 
     if (team && !isLocalOnlyTeam(team.name)) {
-      const belongsToGroup = await this.googleContactsProvider.contactBelongsToLabel(contact, team.name);
+      const belongsToGroup = await this.googleContactsProvider.contactBelongsToGroup(contact, team.name);
       if (!belongsToGroup) {
         throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409);
       }
@@ -39,7 +40,7 @@ export class DeleteContactService {
 
     try {
       if (team && !isLocalOnlyTeam(team.name)) {
-        await this.googleContactsProvider.removeContactFromLabel(contact, team.name);
+        await this.googleContactsProvider.removeContactFromGroup(contact, team.name);
         removedFromGroup = true;
       }
 
@@ -58,15 +59,20 @@ export class DeleteContactService {
     removedFromGroup: boolean,
     deletedFromDirectory: boolean
   ): Promise<void> {
-    try {
-      if (deletedFromDirectory) {
+    if (deletedFromDirectory) {
+      try {
         await this.googleContactsProvider.syncContact(contact);
+      } catch {
+        // Continua para tentar restaurar a associacao ao grupo.
       }
-      if (removedFromGroup && teamName && !isLocalOnlyTeam(teamName)) {
-        await this.googleContactsProvider.addContactToLabel(contact, teamName);
+    }
+
+    if (removedFromGroup && teamName && !isLocalOnlyTeam(teamName)) {
+      try {
+        await this.googleContactsProvider.addContactToGroup(contact, teamName);
+      } catch {
+        // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
       }
-    } catch {
-      // Preserva o erro original; a falha de compensacao fica para reconciliacao manual.
     }
   }
 }

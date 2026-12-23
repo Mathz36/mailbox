@@ -1,20 +1,44 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import { AppError } from "../../../shared/errors/AppError.js";
 
 const cookieName = "mailbox_session";
 const sessionMaxAgeSeconds = 60 * 60 * 8;
+const rateLimitWindowMs = 15 * 60 * 1000;
+const maxFailedAttempts = 10;
 
 type SessionPayload = {
   username: string;
   exp: number;
 };
 
+type RateLimitEntry = {
+  count: number;
+  resetAt: number;
+};
+
+const loginAttempts = new Map<string, RateLimitEntry>();
+
+export function resetLoginRateLimit(): void {
+  loginAttempts.clear();
+}
+
 export class AuthService {
-  login(username: string, password: string, response: Response): SessionPayload {
-    if (username !== this.required("AUTH_USERNAME") || password !== this.required("AUTH_PASSWORD")) {
+  login(username: string, password: string, response: Response, clientKey = "global"): SessionPayload {
+    this.assertNotRateLimited(clientKey);
+
+    const expectedUsername = this.required("AUTH_USERNAME");
+    const expectedPassword = this.required("AUTH_PASSWORD");
+
+    const usernameMatches = this.safeCompare(username, expectedUsername);
+    const passwordMatches = this.safeCompare(password, expectedPassword);
+
+    if (!usernameMatches || !passwordMatches) {
+      this.recordFailedAttempt(clientKey);
       throw new AppError("Usuario ou senha invalidos", 401);
     }
+
+    loginAttempts.delete(clientKey);
 
     const session = {
       username,
@@ -39,6 +63,37 @@ export class AuthService {
       "Set-Cookie",
       `${cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${this.secureCookieFlag()}`
     );
+  }
+
+  private assertNotRateLimited(clientKey: string): void {
+    const entry = loginAttempts.get(clientKey);
+    if (!entry) return;
+
+    if (Date.now() > entry.resetAt) {
+      loginAttempts.delete(clientKey);
+      return;
+    }
+
+    if (entry.count >= maxFailedAttempts) {
+      throw new AppError("Muitas tentativas de login. Aguarde alguns minutos e tente novamente.", 429);
+    }
+  }
+
+  private recordFailedAttempt(clientKey: string): void {
+    const now = Date.now();
+    const existing = loginAttempts.get(clientKey);
+    if (!existing || now > existing.resetAt) {
+      loginAttempts.set(clientKey, { count: 1, resetAt: now + rateLimitWindowMs });
+      return;
+    }
+
+    existing.count += 1;
+  }
+
+  private safeCompare(received: string, expected: string): boolean {
+    const receivedHash = createHash("sha256").update(received).digest();
+    const expectedHash = createHash("sha256").update(expected).digest();
+    return timingSafeEqual(receivedHash, expectedHash);
   }
 
   private sign(payload: SessionPayload): string {
@@ -96,10 +151,20 @@ export class AuthService {
   }
 
   private sessionSecret(): string {
-    return process.env.AUTH_SESSION_SECRET || this.required("AUTH_PASSWORD");
+    const configuredSecret = process.env.AUTH_SESSION_SECRET?.trim();
+    if (configuredSecret) {
+      return configuredSecret;
+    }
+
+    return createHash("sha256")
+      .update(`mailbox-session-fallback:${this.required("AUTH_PASSWORD")}`)
+      .digest("hex");
   }
 
   private secureCookieFlag(): string {
+    const explicit = process.env.AUTH_COOKIE_SECURE?.trim().toLowerCase();
+    if (explicit === "true") return "; Secure";
+    if (explicit === "false") return "";
     return process.env.NODE_ENV === "production" ? "; Secure" : "";
   }
 

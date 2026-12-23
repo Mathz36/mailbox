@@ -27,8 +27,4 @@ export class ImportLog {
     this.errors = props.errors;
     this.createdAt = props.createdAt ?? new Date().toISOString();
   }
-
-  get failed(): number {
-    return this.errors.length;
-  }
 }

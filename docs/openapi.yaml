@@ -11,7 +11,7 @@ tags:
   - name: Auth
   - name: Contacts
   - name: Teams
-    description: Agrupam contatos e sincronizam com Grupos do Google Workspace (não com labels tradicionais)
+    description: Agrupam contatos e sincronizam com Grupos do Google Workspace (nao com labels tradicionais)
   - name: Imports
   - name: Google Workspace
   - name: Sync
@@ -59,6 +59,8 @@ paths:
                 $ref: "#/components/schemas/AuthUserResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /auth/me:
     get:
       tags: [Auth]
@@ -76,11 +78,10 @@ paths:
     post:
       tags: [Auth]
       summary: Encerra a sessao atual.
+      security: []
       responses:
         "204":
           description: Sessao encerrada.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
   /contacts:
     get:
       tags: [Contacts]
@@ -160,7 +161,7 @@ paths:
     put:
       tags: [Contacts]
       summary: Atualiza contato.
-      description: Confirma a existencia do contato no diretorio e no grupo atual, atualiza o Workspace e somente depois persiste a alteracao no JSON.
+      description: Quando ha alteracao de dados de diretorio ou equipe, confirma a existencia no Workspace, aplica as mudancas la e somente depois persiste no JSON. Alteracoes exclusivas de status `active` sao aplicadas localmente.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -202,7 +203,7 @@ paths:
   /contacts/{id}/deactivate:
     patch:
       tags: [Contacts]
-      summary: Desativa contato.
+      summary: Desativa contato localmente.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -221,7 +222,7 @@ paths:
       description: Retorna todas as equipes cadastradas com contagem de contatos em cada uma.
       responses:
         "200":
-          description: Lista de equipes com suas informações de sincronização no Google Workspace.
+          description: Lista de equipes com suas informacoes de sincronizacao no Google Workspace.
           content:
             application/json:
               schema:
@@ -262,7 +263,7 @@ paths:
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
-          description: Equipe encontrada com suas informações de sincronização no Google Workspace.
+          description: Equipe encontrada.
           content:
             application/json:
               schema:
@@ -272,23 +273,23 @@ paths:
     delete:
       tags: [Teams]
       summary: Remove equipe.
-      description: Exclui primeiro o grupo no Google Workspace e depois remove a equipe do JSON. Não é possível deletar equipes que possuem contatos vinculados.
+      description: Se o grupo existir no Workspace, exclui-o primeiro e depois remove do JSON. Equipes criadas apenas localmente e ainda nao sincronizadas podem ser removidas diretamente. Nao e possivel deletar equipes com contatos vinculados ou a equipe SEM-EQUIPE.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
         "204":
-          description: Equipe removida do sistema e do Google Workspace.
+          description: Equipe removida.
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Equipe com contatos, equipe protegida ou grupo ausente no Workspace.
+          description: Equipe com contatos, equipe protegida ou grupo sincronizado ausente no Workspace.
         "502":
           $ref: "#/components/responses/WorkspaceError"
   /imports/contacts-csv:
     post:
       tags: [Imports]
       summary: Importa contatos por CSV.
-      description: Aceita multipart com campo `file` ou JSON com campo `csv`.
+      description: Aceita multipart com campo `file` ou JSON com campo `csv`. Suporta delimitador `,` ou `;`. Se houver qualquer erro de validacao ou arquivo vazio, a lista anterior e mantida.
       requestBody:
         required: true
         content:
@@ -306,7 +307,7 @@ paths:
               properties:
                 csv:
                   type: string
-                  example: "codigo,nome,email,equipe\n231,Joao Silva,joao@dominio.com.br,Comercial"
+                  example: "codigo,nome,email,equipe\n101,Joao Silva,joao@dominio.com.br,Comercial"
       responses:
         "201":
           description: Resultado da importacao.
@@ -355,6 +356,8 @@ paths:
                 $ref: "#/components/schemas/Contact"
         "404":
           $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /sync/directory:
     post:
       tags: [Sync]
@@ -371,69 +374,48 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [total, added, updated, removed, ignored, assignedToTeams, assignedToNoTeam]
-                properties:
-                  total:
-                    type: integer
-                  added:
-                    type: integer
-                  updated:
-                    type: integer
-                  removed:
-                    type: integer
-                  ignored:
-                    type: integer
-                  assignedToTeams:
-                    type: integer
-                  assignedToNoTeam:
-                    type: integer
+                $ref: "#/components/schemas/ImportDirectoryResult"
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /sync/contacts:
     post:
       tags: [Sync]
       summary: Sincroniza todos os contatos ativos.
       responses:
         "200":
-          description: Contatos sincronizados.
+          description: Resumo da sincronizacao de contatos.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Contact"
+                $ref: "#/components/schemas/SyncContactsResult"
   /sync/teams:
     post:
       tags: [Sync]
-      summary: Sincroniza equipes/marcadores.
+      summary: Sincroniza grupos das equipes ativas no Google Workspace.
       responses:
         "200":
-          description: Equipes sincronizadas.
+          description: Resumo da sincronizacao de grupos.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Team"
+                $ref: "#/components/schemas/SyncTeamsResult"
   /sync/all:
     post:
       tags: [Sync]
-      summary: Sincroniza equipes e contatos.
+      summary: Sincroniza grupos de equipes e contatos ativos.
       responses:
         "200":
-          description: Sincronizacao completa.
+          description: Resumo da sincronizacao completa.
           content:
             application/json:
               schema:
                 type: object
+                required: [groups, contacts]
                 properties:
-                  labels:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Team"
+                  groups:
+                    $ref: "#/components/schemas/SyncTeamsResult"
                   contacts:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Contact"
+                    $ref: "#/components/schemas/SyncContactsResult"
   /sync/logs:
     get:
       tags: [Sync]
@@ -454,6 +436,15 @@ paths:
           name: action
           schema:
             type: string
+            enum:
+              - syncContact
+              - updateContact
+              - deleteContact
+              - syncTeamGroup
+              - deleteTeamGroup
+              - addContactToGroup
+              - removeContactFromGroup
+              - importDirectoryContacts
         - in: query
           name: status
           schema:
@@ -496,7 +487,8 @@ components:
       required: true
       schema:
         type: string
-      example: "1718370000000abc123"
+        format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
   responses:
     BadRequest:
       description: Requisicao invalida.
@@ -506,6 +498,12 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthorized:
       description: Sessao ausente, invalida ou expirada.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: Limite de tentativas excedido.
       content:
         application/json:
           schema:
@@ -535,7 +533,7 @@ components:
       properties:
         username:
           type: string
-          example: Admin
+          example: admin
         password:
           type: string
           format: password
@@ -548,23 +546,24 @@ components:
           properties:
             username:
               type: string
-              example: Admin
+              example: admin
     ContactInput:
       type: object
       required: [code, name, email]
       properties:
         code:
           type: string
-          example: "231"
+          example: "101"
         name:
           type: string
           example: Joao Silva
         email:
           type: string
           format: email
-          example: joao@dominio.com.br
+          example: joao.silva@dominio.com.br
         teamId:
           type: string
+          format: uuid
         active:
           type: boolean
           default: true
@@ -580,6 +579,7 @@ components:
           format: email
         teamId:
           type: string
+          format: uuid
         active:
           type: boolean
     Contact:
@@ -590,9 +590,10 @@ components:
           properties:
             id:
               type: string
+              format: uuid
             displayName:
               type: string
-              example: "231 - Joao Silva"
+              example: "101 - Joao Silva"
             googleResourceName:
               type: string
             lastSyncedAt:
@@ -622,12 +623,13 @@ components:
           properties:
             id:
               type: string
+              format: uuid
             slug:
               type: string
               example: comercial
             googleGroupName:
               type: string
-              description: Nome do grupo no Google Workspace (sincronizado com Google Workspace Groups, não com labels)
+              description: Nome do grupo no Google Workspace (sincronizado com Google Workspace Groups)
             createdAt:
               type: string
               format: date-time
@@ -650,6 +652,7 @@ components:
       properties:
         id:
           type: string
+          format: uuid
         totalRows:
           type: integer
         imported:
@@ -661,12 +664,79 @@ components:
         createdAt:
           type: string
           format: date-time
+    ImportDirectoryResult:
+      type: object
+      required: [total, added, updated, removed, ignored, assignedToTeams, assignedToNoTeam]
+      properties:
+        total:
+          type: integer
+        added:
+          type: integer
+        updated:
+          type: integer
+        removed:
+          type: integer
+        ignored:
+          type: integer
+        assignedToTeams:
+          type: integer
+        assignedToNoTeam:
+          type: integer
+    SyncContactsResult:
+      type: object
+      required: [total, synced, failed, errors]
+      properties:
+        total:
+          type: integer
+        synced:
+          type: integer
+        failed:
+          type: integer
+        errors:
+          type: array
+          items:
+            type: object
+            required: [contactId, email, message]
+            properties:
+              contactId:
+                type: string
+              email:
+                type: string
+              message:
+                type: string
+    SyncTeamsResult:
+      type: object
+      required: [total, synced, failed, groups, errors]
+      properties:
+        total:
+          type: integer
+        synced:
+          type: integer
+        failed:
+          type: integer
+        groups:
+          type: array
+          items:
+            type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required: [teamId, name, message]
+            properties:
+              teamId:
+                type: string
+              name:
+                type: string
+              message:
+                type: string
     SyncLog:
       type: object
       required: [id, action, status, message, createdAt]
       properties:
         id:
           type: string
+          format: uuid
         action:
           type: string
           example: syncContact

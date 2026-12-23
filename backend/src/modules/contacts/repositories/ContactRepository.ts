@@ -1,12 +1,13 @@
-import { join } from "node:path";
 import { JsonDatabase } from "../../../database/JsonDatabase.js";
+import { getDatabaseFilePath } from "../../../shared/utils/paths.js";
 import { Contact } from "../entities/Contact.js";
 
 export class ContactRepository {
-  private readonly database = new JsonDatabase<Contact[]>(
-    join(process.cwd(), "src", "database", "contacts.json"),
-    []
-  );
+  private readonly database: JsonDatabase<Contact[]>;
+
+  constructor(filePath = getDatabaseFilePath("contacts.json")) {
+    this.database = new JsonDatabase<Contact[]>(filePath, []);
+  }
 
   async findAll(): Promise<Contact[]> {
     const contacts = await this.database.read();
@@ -26,9 +27,7 @@ export class ContactRepository {
   }
 
   async save(contact: Contact): Promise<Contact> {
-    const contacts = await this.findAll();
-    contacts.push(contact);
-    await this.database.write(contacts);
+    await this.database.update((contacts) => [...contacts.map((item) => new Contact(item)), contact]);
     return contact;
   }
 
@@ -38,13 +37,15 @@ export class ContactRepository {
   }
 
   async update(contact: Contact): Promise<Contact> {
-    const contacts = await this.findAll();
-    await this.database.write(contacts.map((item) => (item.id === contact.id ? contact : item)));
+    await this.database.update((contacts) =>
+      contacts.map((item) => (item.id === contact.id ? contact : new Contact(item)))
+    );
     return contact;
   }
 
   async delete(id: string): Promise<void> {
-    const contacts = await this.findAll();
-    await this.database.write(contacts.filter((contact) => contact.id !== id));
+    await this.database.update((contacts) =>
+      contacts.filter((contact) => contact.id !== id).map((item) => new Contact(item))
+    );
   }
 }
