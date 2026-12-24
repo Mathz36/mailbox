@@ -203,3 +203,9 @@ npm run build
 ```
 
 O GitHub Actions executa automaticamente todas essas validações a cada push e pull request (`.github/workflows/ci.yml`).
+
+---
+
+## Licença
+
+Este projeto está licenciado sob a [Licença MIT](LICENSE).

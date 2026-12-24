@@ -203,3 +203,9 @@ npm run build
 ```
 
 GitHub Actions automatically runs all checks above on every push and pull request (`.github/workflows/ci.yml`).
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
