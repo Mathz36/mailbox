@@ -58,6 +58,13 @@ export class AuthService {
     return this.verify(token);
   }
 
+  verifyAdminPassword(password: string): void {
+    const expectedPassword = this.required("AUTH_PASSWORD");
+    if (!password || !this.safeCompare(password, expectedPassword)) {
+      throw new AppError("Senha administrativa invalida", 401);
+    }
+  }
+
   logout(response: Response): void {
     response.setHeader(
       "Set-Cookie",

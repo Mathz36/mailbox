@@ -12,4 +12,5 @@ backend/src/database/*.json
 backend/src/database/*.db
 backend/src/database/*.db-wal
 backend/src/database/*.db-shm
+backend/src/database/backups/
 backend/*.json

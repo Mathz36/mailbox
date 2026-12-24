@@ -3,6 +3,7 @@ import { Contact } from "../../contacts/entities/Contact.js";
 import { ContactRepository } from "../../contacts/repositories/ContactRepository.js";
 import { SyncLog } from "../../sync/entities/SyncLog.js";
 import { SyncLogRepository } from "../../sync/repositories/SyncLogRepository.js";
+import { WorkspaceSettingsRepository } from "../../settings/repositories/WorkspaceSettingsRepository.js";
 import { isLocalOnlyTeam, LOCAL_ONLY_TEAM_NAME } from "../../teams/constants/localOnlyTeam.js";
 import { TeamRepository } from "../../teams/repositories/TeamRepository.js";
 import { EnsureLocalOnlyTeamService } from "../../teams/services/EnsureLocalOnlyTeamService.js";
@@ -80,7 +81,8 @@ export class ImportDirectoryContactsService {
     private readonly contactRepository = new ContactRepository(),
     private readonly provider: GoogleContactsProvider = createGoogleContactsProvider(),
     private readonly syncLogRepository = new SyncLogRepository(),
-    private readonly teamRepository = new TeamRepository()
+    private readonly teamRepository = new TeamRepository(),
+    private readonly settingsRepository = new WorkspaceSettingsRepository()
   ) {}
 
   async preview(): Promise<DirectoryImportPreview> {
@@ -232,7 +234,7 @@ export class ImportDirectoryContactsService {
   }
 
   private async analyze(): Promise<AnalyzedDirectory> {
-    const domain = process.env.GOOGLE_WORKSPACE_DOMAIN?.trim().toLowerCase();
+    const domain = this.settingsRepository.getResolvedConfig().domain?.trim().toLowerCase();
     if (!domain) {
       throw new AppError("Variavel de ambiente GOOGLE_WORKSPACE_DOMAIN nao configurada", 500);
     }

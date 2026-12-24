@@ -330,6 +330,8 @@ backend/src/database/mailbox.db
 - Criado automaticamente na primeira execucao (com `WAL` e chaves estrangeiras ativadas).
 - Se existirem arquivos `.json` antigos na pasta `backend/src/database/`, eles sao migrados automaticamente para o SQLite na primeira inicializacao.
 - Logs de sincronizacao e importacao possuem retencao automatica de **90 dias**.
+- **Configuracoes criptografadas:** as credenciais do Google Workspace podem ser cadastradas direto pela tela **Configuracoes** (`/settings`, com upload do `.json` da Service Account, chave privada criptografada com **AES-256-GCM** usando `AUTH_SESSION_SECRET` e fallback automatico para o `.env`).
+- **Backups:** o servidor gera automaticamente 1 backup diario consistente (`VACUUM INTO`) em `backend/src/database/backups/` mantendo os ultimos 14 dias; tambem e possivel baixar, gerar e restaurar backups `.db` direto pela tela **Configuracoes** (exigindo a senha administrativa). Ao restaurar em outro servidor, mantenha o mesmo `AUTH_SESSION_SECRET` no `.env` para preservar as credenciais do Google descriptografaveis (ou reenvie o `.json` na tela Configuracoes).
 
 ## CSV (Importacao e Exportacao)
 

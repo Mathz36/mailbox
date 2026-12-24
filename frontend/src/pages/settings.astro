@@ -1,0 +1,599 @@
+---
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Configurações">
+  <!-- Seção 1: Google Workspace -->
+  <section class="panel p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-bold text-brand-900">Google Workspace (Service Account)</h2>
+        <p class="mt-1 text-sm text-slate-600">
+          As credenciais são salvas no SQLite com a chave privada criptografada via <strong>AES-256-GCM</strong> e aplicadas imediatamente sem reiniciar o servidor.
+        </p>
+      </div>
+      <span id="settingsSourceBadge" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+        Verificando...
+      </span>
+    </div>
+
+    <div id="decryptionWarning" class="mt-4 hidden rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      <strong>Atenção:</strong> a chave privada salva não pôde ser descriptografada (provavelmente o <code>AUTH_SESSION_SECRET</code> no <code>.env</code> foi alterado). Reenvie o arquivo <code>.json</code> da Service Account e salve novamente.
+    </div>
+
+    <div
+      id="jsonDropZone"
+      class="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-brand-200 bg-brand-50/40 px-4 py-5 text-center transition hover:border-brand-400"
+    >
+      <p class="text-sm font-semibold text-brand-900">Importar arquivo .json da Service Account do Google Cloud</p>
+      <p id="jsonFileHint" class="mt-1 text-xs text-slate-500">
+        Arraste ou clique para selecionar o arquivo .json — preenche automaticamente o e-mail e a chave privada sem erros de quebra de linha.
+      </p>
+      <input id="serviceAccountJsonFile" type="file" accept=".json,application/json" class="sr-only" />
+    </div>
+
+    <form id="workspaceForm" class="mt-5 space-y-4">
+      <div class="grid gap-4 md:grid-cols-2">
+        <label class="block space-y-1">
+          <span class="label">Domínio do Google Workspace</span>
+          <input id="wsDomain" class="input" placeholder="dominio.com.br" required />
+        </label>
+        <label class="block space-y-1">
+          <span class="label">E-mail do Administrador (Delegation)</span>
+          <input id="wsAdminEmail" class="input" type="email" placeholder="admin@dominio.com.br" required />
+        </label>
+      </div>
+
+      <div class="grid gap-4 md:grid-cols-[1fr_240px]">
+        <label class="block space-y-1">
+          <span class="label">E-mail da Service Account</span>
+          <input id="wsServiceAccountEmail" class="input" type="email" placeholder="mailbox@projeto.iam.gserviceaccount.com" required />
+        </label>
+        <label class="block space-y-1">
+          <span class="label">Intervalo da fila de sync</span>
+          <select id="wsSyncDelayMs" class="input">
+            <option value="500">500 ms (rápido)</option>
+            <option value="1000" selected>1000 ms (padrão recomendado)</option>
+            <option value="1500">1500 ms (moderado)</option>
+            <option value="2000">2000 ms (conservador)</option>
+            <option value="3000">3000 ms (muito conservador)</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="block space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="label">Chave Privada PEM (nunca exibida após salvar)</span>
+          <span id="privateKeyStatus" class="text-xs font-medium text-slate-500"></span>
+        </div>
+        <textarea
+          id="wsPrivateKey"
+          rows="4"
+          class="input font-mono text-xs"
+          placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+        ></textarea>
+      </label>
+
+      <div class="flex flex-wrap items-center gap-3 pt-1">
+        <button id="saveWorkspaceBtn" type="submit" class="btn-primary">Salvar configurações</button>
+        <button id="testWorkspaceBtn" type="button" class="btn-secondary">Testar conexão real</button>
+        <button id="clearWorkspaceBtn" type="button" class="btn-danger hidden">Remover credenciais salvas</button>
+      </div>
+    </form>
+
+    <div id="testResultBox" class="mt-4 hidden grid gap-3 sm:grid-cols-2"></div>
+
+    <details class="mt-5 rounded-lg border border-brand-100 bg-brand-50/40 p-4 text-xs text-slate-700">
+      <summary class="cursor-pointer font-bold text-brand-900">
+        Guia rápido: escopos necessários na Domain-Wide Delegation (Google Admin Console)
+      </summary>
+      <div class="mt-3 space-y-2 leading-5">
+        <p>1. Crie uma Service Account no Google Cloud e baixe a chave em formato <strong>JSON</strong>.</p>
+        <p>2. No Google Admin Console (<em>Segurança → Controles de acesso e dados → Controles de API → Delegação em todo o domínio</em>), adicione o <strong>Client ID</strong> da Service Account com estes 3 escopos:</p>
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-950 p-3 font-mono text-[11px] text-white">
+          <code id="scopesText" class="break-all">https://www.google.com/m8/feeds,https://www.googleapis.com/auth/admin.directory.group,https://www.googleapis.com/auth/admin.directory.group.member</code>
+          <button id="copyScopesBtn" type="button" class="shrink-0 rounded bg-brand-600 px-2.5 py-1 font-sans text-xs font-semibold text-white hover:bg-brand-500">Copiar escopos</button>
+        </div>
+        <p>3. Ative a <strong>Domain Shared Contacts API</strong> e a <strong>Admin SDK API</strong> no projeto do Google Cloud.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- Seção 2: Backups do SQLite -->
+  <section class="panel mt-6 p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-bold text-brand-900">Backups e Restauração do SQLite (<code>mailbox.db</code>)</h2>
+        <p class="mt-1 text-sm text-slate-600">
+          Os backups usam <code>VACUUM INTO</code> (snapshot consistente sem parar o servidor). O servidor também gera automaticamente <strong>1 backup diário</strong> mantendo os últimos 14 dias.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="downloadLiveBackupBtn" type="button" class="btn-primary">Baixar backup agora (.db)</button>
+        <button id="createServerBackupBtn" type="button" class="btn-secondary">Gerar backup no servidor</button>
+        <button id="uploadRestoreBtn" type="button" class="btn-warning">Restaurar de arquivo (.db)</button>
+        <input id="restoreFileInput" type="file" accept=".db,.sqlite,.sqlite3" class="sr-only" />
+      </div>
+    </div>
+
+    <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+      <strong>Nota sobre restauração em outro servidor:</strong> a chave privada do Google Workspace é salva criptografada usando o <code>AUTH_SESSION_SECRET</code> do <code>backend/.env</code>. Se restaurar o backup em um servidor novo mantendo o <strong>mesmo</strong> <code>AUTH_SESSION_SECRET</code>, tudo volta pronto; se usar um segredo diferente, todos os contatos, equipes e logs são restaurados normalmente e bastará reenviar o <code>.json</code> da Service Account acima.
+    </div>
+
+    <div class="mt-5 overflow-hidden rounded-md border border-brand-100">
+      <div class="overflow-x-auto">
+        <table class="min-w-full">
+          <thead class="bg-slate-50">
+            <tr>
+              <th class="th">Arquivo</th>
+              <th class="th">Tipo</th>
+              <th class="th">Data</th>
+              <th class="th">Tamanho</th>
+              <th class="th">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="backupsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</AppLayout>
+
+<script>
+  import { api, escapeHtml, formatDate, getApiUrl, waitForAuth } from "../lib/api";
+  import { passwordConfirmModal, setButtonLoading, skeletonRows, toast } from "../lib/ui";
+
+  type PublicWorkspaceSettings = {
+    source: "database" | "env" | "none";
+    configured: boolean;
+    decryptionFailed: boolean;
+    domain?: string;
+    adminEmail?: string;
+    serviceAccountEmail?: string;
+    hasPrivateKey: boolean;
+    syncDelayMs: number;
+    updatedAt?: string;
+  };
+
+  type ConnectionTestResult = {
+    ok: boolean;
+    domain: string;
+    sharedContacts: { ok: boolean; message: string };
+    directoryGroups: { ok: boolean; message: string };
+  };
+
+  type BackupFileInfo = {
+    filename: string;
+    kind: "auto" | "manual" | "pre-restore";
+    sizeBytes: number;
+    createdAt: string;
+  };
+
+  const sourceBadge = document.querySelector<HTMLSpanElement>("#settingsSourceBadge")!;
+  const decryptionWarning = document.querySelector<HTMLDivElement>("#decryptionWarning")!;
+  const jsonDropZone = document.querySelector<HTMLDivElement>("#jsonDropZone")!;
+  const jsonFileInput = document.querySelector<HTMLInputElement>("#serviceAccountJsonFile")!;
+  const jsonFileHint = document.querySelector<HTMLParagraphElement>("#jsonFileHint")!;
+  const workspaceForm = document.querySelector<HTMLFormElement>("#workspaceForm")!;
+  const wsDomain = document.querySelector<HTMLInputElement>("#wsDomain")!;
+  const wsAdminEmail = document.querySelector<HTMLInputElement>("#wsAdminEmail")!;
+  const wsServiceAccountEmail = document.querySelector<HTMLInputElement>("#wsServiceAccountEmail")!;
+  const wsSyncDelayMs = document.querySelector<HTMLSelectElement>("#wsSyncDelayMs")!;
+  const wsPrivateKey = document.querySelector<HTMLTextAreaElement>("#wsPrivateKey")!;
+  const privateKeyStatus = document.querySelector<HTMLSpanElement>("#privateKeyStatus")!;
+  const saveWorkspaceBtn = document.querySelector<HTMLButtonElement>("#saveWorkspaceBtn")!;
+  const testWorkspaceBtn = document.querySelector<HTMLButtonElement>("#testWorkspaceBtn")!;
+  const clearWorkspaceBtn = document.querySelector<HTMLButtonElement>("#clearWorkspaceBtn")!;
+  const testResultBox = document.querySelector<HTMLDivElement>("#testResultBox")!;
+
+  const backupsTable = document.querySelector<HTMLTableSectionElement>("#backupsTable")!;
+  const downloadLiveBackupBtn = document.querySelector<HTMLButtonElement>("#downloadLiveBackupBtn")!;
+  const createServerBackupBtn = document.querySelector<HTMLButtonElement>("#createServerBackupBtn")!;
+  const uploadRestoreBtn = document.querySelector<HTMLButtonElement>("#uploadRestoreBtn")!;
+  const restoreFileInput = document.querySelector<HTMLInputElement>("#restoreFileInput")!;
+
+  let currentSettings: PublicWorkspaceSettings | null = null;
+
+  function formatSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function kindBadge(kind: BackupFileInfo["kind"]): string {
+    if (kind === "auto") return `<span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Automático</span>`;
+    if (kind === "pre-restore") return `<span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Pré-restauração</span>`;
+    return `<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Manual</span>`;
+  }
+
+  function renderSettings(settings: PublicWorkspaceSettings) {
+    currentSettings = settings;
+
+    decryptionWarning.classList.toggle("hidden", !settings.decryptionFailed);
+    clearWorkspaceBtn.classList.toggle("hidden", settings.source !== "database");
+
+    if (settings.decryptionFailed) {
+      sourceBadge.textContent = "Requer nova chave";
+      sourceBadge.className = "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700";
+    } else if (settings.source === "database" && settings.configured) {
+      sourceBadge.textContent = "Ativo (SQLite criptografado)";
+      sourceBadge.className = "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700";
+    } else if (settings.source === "env" && settings.configured) {
+      sourceBadge.textContent = "Ativo (via .env)";
+      sourceBadge.className = "rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-700";
+    } else {
+      sourceBadge.textContent = "Não configurado";
+      sourceBadge.className = "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800";
+    }
+
+    wsDomain.value = settings.domain ?? "";
+    wsAdminEmail.value = settings.adminEmail ?? "";
+    wsServiceAccountEmail.value = settings.serviceAccountEmail ?? "";
+    wsSyncDelayMs.value = String(settings.syncDelayMs ?? 1000);
+    wsPrivateKey.value = "";
+
+    if (settings.hasPrivateKey) {
+      privateKeyStatus.textContent = "Chave salva e criptografada (deixe em branco para manter)";
+      privateKeyStatus.className = "text-xs font-semibold text-emerald-700";
+      wsPrivateKey.placeholder = "Chave privada já configurada com segurança. Cole uma nova ou importe outro .json apenas se quiser substituí-la.";
+    } else {
+      privateKeyStatus.textContent = "Nenhuma chave configurada";
+      privateKeyStatus.className = "text-xs font-medium text-amber-700";
+    }
+  }
+
+  async function loadSettings() {
+    const settings = await api<PublicWorkspaceSettings>("/settings/workspace");
+    renderSettings(settings);
+  }
+
+  async function loadBackups(showSkeleton = false) {
+    if (showSkeleton) backupsTable.innerHTML = skeletonRows(5, 3);
+    const backups = await api<BackupFileInfo[]>("/settings/backups");
+
+    backupsTable.innerHTML =
+      backups
+        .map(
+          (item) => `
+      <tr data-backup-row="${escapeHtml(item.filename)}">
+        <td class="td font-mono text-xs">${escapeHtml(item.filename)}</td>
+        <td class="td">${kindBadge(item.kind)}</td>
+        <td class="td whitespace-nowrap">${escapeHtml(formatDate(item.createdAt))}</td>
+        <td class="td whitespace-nowrap">${escapeHtml(formatSize(item.sizeBytes))}</td>
+        <td class="td">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn-secondary" data-download="${escapeHtml(item.filename)}">Baixar</button>
+            <button type="button" class="btn-warning" data-restore="${escapeHtml(item.filename)}">Restaurar</button>
+            <button type="button" class="btn-danger" data-delete="${escapeHtml(item.filename)}">Excluir</button>
+          </div>
+        </td>
+      </tr>
+    `
+        )
+        .join("") || `<tr><td colspan="5" class="td text-center text-slate-500">Nenhum backup salvo no servidor ainda.</td></tr>`;
+  }
+
+  async function handleServiceAccountJson(file: File) {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as { client_email?: string; private_key?: string };
+      if (!parsed.client_email || !parsed.private_key) {
+        throw new Error("O JSON não contém os campos 'client_email' e 'private_key' de uma Service Account do Google.");
+      }
+
+      wsServiceAccountEmail.value = parsed.client_email;
+      wsPrivateKey.value = parsed.private_key;
+      jsonFileHint.textContent = `Arquivo carregado: ${file.name} (${parsed.client_email})`;
+      toast("Credenciais extraídas do JSON! Informe o domínio/admin e clique em Salvar.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao ler arquivo JSON.", "error");
+    }
+  }
+
+  jsonDropZone.addEventListener("click", () => jsonFileInput.click());
+  jsonFileInput.addEventListener("change", () => {
+    const file = jsonFileInput.files?.[0];
+    if (file) void handleServiceAccountJson(file);
+  });
+  jsonDropZone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    jsonDropZone.classList.add("border-brand-600", "bg-brand-100/50");
+  });
+  jsonDropZone.addEventListener("dragleave", () => {
+    jsonDropZone.classList.remove("border-brand-600", "bg-brand-100/50");
+  });
+  jsonDropZone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    jsonDropZone.classList.remove("border-brand-600", "bg-brand-100/50");
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void handleServiceAccountJson(file);
+  });
+
+  document.querySelector("#copyScopesBtn")?.addEventListener("click", async () => {
+    const scopes = document.querySelector("#scopesText")?.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(scopes);
+      toast("Escopos copiados para a área de transferência!", "success");
+    } catch {
+      toast("Não foi possível copiar automaticamente.", "warning");
+    }
+  });
+
+  workspaceForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!wsPrivateKey.value.trim() && !currentSettings?.hasPrivateKey) {
+      toast("Importe o arquivo .json da Service Account ou informe a chave privada PEM.", "warning");
+      return;
+    }
+
+    const adminPassword = await passwordConfirmModal({
+      title: "Salvar configurações do Google Workspace",
+      message: "Por segurança, confirme a senha administrativa para criptografar e salvar as credenciais no SQLite.",
+      confirmText: "Salvar credenciais",
+      variant: "primary"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(saveWorkspaceBtn, true, "Salvando...");
+    try {
+      const updated = await api<PublicWorkspaceSettings>("/settings/workspace", {
+        method: "PUT",
+        body: JSON.stringify({
+          adminPassword,
+          domain: wsDomain.value,
+          adminEmail: wsAdminEmail.value,
+          serviceAccountEmail: wsServiceAccountEmail.value,
+          privateKey: wsPrivateKey.value.trim() || undefined,
+          syncDelayMs: Number(wsSyncDelayMs.value)
+        })
+      });
+      renderSettings(updated);
+      testResultBox.classList.add("hidden");
+      toast("Configurações do Google Workspace salvas e criptografadas com sucesso!", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao salvar configurações.", "error");
+    } finally {
+      setButtonLoading(saveWorkspaceBtn, false);
+    }
+  });
+
+  testWorkspaceBtn.addEventListener("click", async () => {
+    setButtonLoading(testWorkspaceBtn, true, "Testando APIs do Google...");
+    try {
+      const result = await api<ConnectionTestResult>("/settings/workspace/test", { method: "POST" });
+      testResultBox.classList.remove("hidden");
+      const card = (title: string, item: { ok: boolean; message: string }) => `
+        <div class="rounded-md border p-3 text-xs ${item.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}">
+          <p class="font-bold">${item.ok ? "✓" : "✕"} ${escapeHtml(title)}</p>
+          <p class="mt-1 break-words">${escapeHtml(item.message)}</p>
+        </div>
+      `;
+      testResultBox.innerHTML =
+        card("Domain Shared Contacts API", result.sharedContacts) +
+        card("Admin Directory API (Grupos)", result.directoryGroups);
+
+      toast(
+        result.ok ? "Conexão com ambas as APIs do Google Workspace validada!" : "Uma ou mais APIs falharam no teste. Veja os detalhes.",
+        result.ok ? "success" : "warning"
+      );
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao testar conexão.", "error");
+    } finally {
+      setButtonLoading(testWorkspaceBtn, false);
+    }
+  });
+
+  clearWorkspaceBtn.addEventListener("click", async () => {
+    const adminPassword = await passwordConfirmModal({
+      title: "Remover credenciais salvas",
+      message: "As credenciais criptografadas do Google Workspace serão removidas do SQLite (o sistema voltará a usar o .env caso exista).",
+      confirmText: "Remover credenciais",
+      variant: "danger"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(clearWorkspaceBtn, true, "Removendo...");
+    try {
+      const updated = await api<PublicWorkspaceSettings>("/settings/workspace", {
+        method: "DELETE",
+        body: JSON.stringify({ adminPassword })
+      });
+      renderSettings(updated);
+      testResultBox.classList.add("hidden");
+      toast("Credenciais removidas do SQLite.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao remover credenciais.", "error");
+    } finally {
+      setButtonLoading(clearWorkspaceBtn, false);
+    }
+  });
+
+  async function downloadBackup(endpoint: string, fallbackName: string, adminPassword: string) {
+    const response = await fetch(`${getApiUrl()}${endpoint}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ adminPassword })
+    });
+
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({ message: "Não foi possível baixar o backup." }))) as {
+        message?: string;
+      };
+      throw new Error(err.message ?? "Não foi possível baixar o backup.");
+    }
+
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] ?? fallbackName;
+
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  downloadLiveBackupBtn.addEventListener("click", async () => {
+    const adminPassword = await passwordConfirmModal({
+      title: "Baixar backup do SQLite",
+      message: "Confirme a senha administrativa para gerar e baixar uma cópia consistente do banco de dados.",
+      confirmText: "Baixar backup",
+      variant: "primary"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(downloadLiveBackupBtn, true, "Gerando .db...");
+    try {
+      await downloadBackup("/settings/backups/download", "mailbox-backup.db", adminPassword);
+      toast("Backup baixado com sucesso.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao baixar backup.", "error");
+    } finally {
+      setButtonLoading(downloadLiveBackupBtn, false);
+    }
+  });
+
+  createServerBackupBtn.addEventListener("click", async () => {
+    setButtonLoading(createServerBackupBtn, true, "Salvando backup...");
+    try {
+      const created = await api<BackupFileInfo>("/settings/backups", { method: "POST" });
+      toast(`Backup criado no servidor: ${created.filename}`, "success");
+      await loadBackups();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao gerar backup.", "error");
+    } finally {
+      setButtonLoading(createServerBackupBtn, false);
+    }
+  });
+
+  uploadRestoreBtn.addEventListener("click", () => restoreFileInput.click());
+  restoreFileInput.addEventListener("change", async () => {
+    const file = restoreFileInput.files?.[0];
+    restoreFileInput.value = "";
+    if (!file) return;
+
+    const adminPassword = await passwordConfirmModal({
+      title: "Restaurar banco de dados de arquivo",
+      message: `Tem certeza que deseja substituir o banco atual pelo arquivo "${file.name}"?`,
+      detailsHtml: `<p class="rounded-md bg-amber-50 p-3 text-xs text-amber-950">Um <strong>backup de emergência automático</strong> do banco atual será salvo no servidor antes da restauração.</p>`,
+      confirmText: "Restaurar banco",
+      variant: "danger"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(uploadRestoreBtn, true, "Restaurando...");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("adminPassword", adminPassword);
+
+      const res = await api<{ safetyBackup: BackupFileInfo }>("/settings/backups/restore-upload", {
+        method: "POST",
+        body
+      });
+      toast(`Banco restaurado! Backup de segurança salvo em ${res.safetyBackup.filename}.`, "success", 7000);
+      await Promise.all([loadSettings(), loadBackups()]);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao restaurar arquivo de backup.", "error");
+    } finally {
+      setButtonLoading(uploadRestoreBtn, false);
+    }
+  });
+
+  backupsTable.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
+    if (!button) return;
+
+    const downloadFile = button.dataset.download;
+    const restoreFile = button.dataset.restore;
+    const deleteFile = button.dataset.delete;
+    const row = button.closest("tr");
+
+    if (downloadFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Baixar backup salvo",
+        message: `Confirme a senha administrativa para baixar "${downloadFile}".`,
+        confirmText: "Baixar",
+        variant: "primary"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Baixando...");
+      try {
+        await downloadBackup(`/settings/backups/${encodeURIComponent(downloadFile)}/download`, downloadFile, adminPassword);
+        toast("Download iniciado.", "success");
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Erro ao baixar backup.", "error");
+      } finally {
+        setButtonLoading(button, false);
+      }
+      return;
+    }
+
+    if (restoreFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Restaurar backup do servidor",
+        message: `Deseja restaurar o banco de dados para o estado de "${restoreFile}"?`,
+        detailsHtml: `<p class="rounded-md bg-amber-50 p-3 text-xs text-amber-950">Um <strong>backup de emergência automático</strong> do estado atual será criado antes da restauração.</p>`,
+        confirmText: "Restaurar agora",
+        variant: "danger"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Restaurando...");
+      row?.classList.add("opacity-60");
+      try {
+        const res = await api<{ safetyBackup: BackupFileInfo }>(
+          `/settings/backups/${encodeURIComponent(restoreFile)}/restore`,
+          { method: "POST", body: JSON.stringify({ adminPassword }) }
+        );
+        toast(`Backup restaurado! Estado anterior salvo em ${res.safetyBackup.filename}.`, "success", 7000);
+        await Promise.all([loadSettings(), loadBackups()]);
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Erro ao restaurar backup.", "error");
+        setButtonLoading(button, false);
+        row?.classList.remove("opacity-60");
+      }
+      return;
+    }
+
+    if (deleteFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Excluir backup",
+        message: `Excluir permanentemente o backup "${deleteFile}" do servidor?`,
+        confirmText: "Excluir backup",
+        variant: "danger"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Excluindo...");
+      row?.classList.add("opacity-50", "pointer-events-none");
+      try {
+        await api(`/settings/backups/${encodeURIComponent(deleteFile)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ adminPassword })
+        });
+        toast(`Backup "${deleteFile}" excluído.`, "success");
+        await loadBackups();
+      } catch (error) {
+        row?.classList.remove("opacity-50", "pointer-events-none");
+        setButtonLoading(button, false);
+        toast(error instanceof Error ? error.message : "Erro ao excluir backup.", "error");
+      }
+    }
+  });
+
+  async function init() {
+    if (!(await waitForAuth())) return;
+    await Promise.all([loadSettings(), loadBackups(true)]);
+  }
+
+  init().catch((error) => {
+    toast(error instanceof Error ? error.message : "Erro ao carregar configurações.", "error");
+  });
+</script>

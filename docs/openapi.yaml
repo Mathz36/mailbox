@@ -15,6 +15,8 @@ tags:
   - name: Imports
   - name: Google Workspace
   - name: Sync
+  - name: Settings
+    description: Configuracao criptografada do Google Workspace e backups/restauracao do SQLite
 security:
   - sessionCookie: []
 paths:
@@ -669,6 +671,102 @@ paths:
       responses:
         "204":
           description: Logs removidos.
+  /settings/workspace:
+    get:
+      tags: [Settings]
+      summary: Retorna as configuracoes publicas do Google Workspace (nunca expoe a chave privada).
+      responses:
+        "200":
+          description: Configuracoes atuais.
+    put:
+      tags: [Settings]
+      summary: Salva credenciais do Google Workspace criptografadas (AES-256-GCM) no SQLite. Exige senha do admin.
+      responses:
+        "200":
+          description: Configuracoes salvas.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [Settings]
+      summary: Remove credenciais do Google Workspace salvas no SQLite. Exige senha do admin.
+      responses:
+        "200":
+          description: Credenciais removidas.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /settings/workspace/test:
+    post:
+      tags: [Settings]
+      summary: Testa a conexao real com a Domain Shared Contacts API e Admin Directory API.
+      responses:
+        "200":
+          description: Resultado do teste por API.
+  /settings/backups:
+    get:
+      tags: [Settings]
+      summary: Lista backups SQLite salvos no servidor.
+      responses:
+        "200":
+          description: Lista de arquivos de backup.
+    post:
+      tags: [Settings]
+      summary: Gera um backup consistente do SQLite via VACUUM INTO no servidor.
+      responses:
+        "201":
+          description: Backup criado.
+  /settings/backups/download:
+    post:
+      tags: [Settings]
+      summary: Gera e baixa um backup consistente (.db) sob demanda. Exige senha do admin.
+      responses:
+        "200":
+          description: Arquivo SQLite (.db).
+  /settings/backups/restore-upload:
+    post:
+      tags: [Settings]
+      summary: Valida e restaura um backup SQLite enviado via upload (cria backup de seguranca antes). Exige senha do admin.
+      responses:
+        "200":
+          description: Backup restaurado.
+  /settings/backups/{filename}/download:
+    post:
+      tags: [Settings]
+      summary: Baixa um backup especifico salvo no servidor. Exige senha do admin.
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Arquivo SQLite (.db).
+  /settings/backups/{filename}/restore:
+    post:
+      tags: [Settings]
+      summary: Restaura um backup especifico salvo no servidor (cria backup de seguranca antes). Exige senha do admin.
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Backup restaurado.
+  /settings/backups/{filename}:
+    delete:
+      tags: [Settings]
+      summary: Remove um backup salvo no servidor. Exige senha do admin.
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Backup excluido.
 components:
   securitySchemes:
     sessionCookie:

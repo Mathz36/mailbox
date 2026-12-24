@@ -6,6 +6,7 @@ import type { Team } from "../../teams/entities/Team.js";
 import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { SyncLog } from "../../sync/entities/SyncLog.js";
 import { SyncLogRepository } from "../../sync/repositories/SyncLogRepository.js";
+import { WorkspaceSettingsRepository } from "../../settings/repositories/WorkspaceSettingsRepository.js";
 import { withRateLimitRetry } from "../services/WorkspaceSyncQueue.js";
 import type {
   GoogleContactsProvider,
@@ -65,7 +66,10 @@ export function parseSharedContactEntries(xml: string): SharedContactEntry[] {
 }
 
 export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProvider {
-  constructor(private readonly syncLogRepository = new SyncLogRepository()) {}
+  constructor(
+    private readonly syncLogRepository = new SyncLogRepository(),
+    private readonly settingsRepository = new WorkspaceSettingsRepository()
+  ) {}
 
   async listDirectoryContacts(): Promise<GoogleDirectoryContact[]> {
     const contacts: GoogleDirectoryContact[] = [];
@@ -377,19 +381,23 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private googleAuth(scopes: string[]) {
-    const serviceAccountEmail = process.env.GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL;
-    const adminEmail = process.env.GOOGLE_WORKSPACE_ADMIN_EMAIL;
-    const privateKey = this.privateKey();
+    const config = this.settingsRepository.getResolvedConfig();
+    if (config.decryptionFailed) {
+      throw new AppError(
+        "Nao foi possivel descriptografar a chave privada salva (AUTH_SESSION_SECRET alterado). Reenvie o .json em Configuracoes.",
+        500
+      );
+    }
 
-    if (!serviceAccountEmail || !adminEmail || !privateKey) {
-      throw new AppError("Configuracao do Google Workspace incompleta no .env", 500);
+    if (!config.serviceAccountEmail || !config.adminEmail || !config.privateKey) {
+      throw new AppError("Configuracao do Google Workspace incompleta (verifique Configuracoes ou .env)", 500);
     }
 
     return new google.auth.JWT({
-      email: serviceAccountEmail,
-      key: privateKey,
+      email: config.serviceAccountEmail,
+      key: config.privateKey,
       scopes,
-      subject: adminEmail
+      subject: config.adminEmail
     });
   }
 
@@ -520,21 +528,12 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private domain(): string {
-    const configuredDomain = process.env.GOOGLE_WORKSPACE_DOMAIN?.trim();
-    if (!configuredDomain) {
-      throw new AppError("Variavel de ambiente GOOGLE_WORKSPACE_DOMAIN nao configurada", 500);
+    const config = this.settingsRepository.getResolvedConfig();
+    if (!config.domain) {
+      throw new AppError("Dominio do Google Workspace nao configurado (verifique Configuracoes ou .env)", 500);
     }
 
-    return configuredDomain;
-  }
-
-  private privateKey(): string | undefined {
-    const base64Key = process.env.GOOGLE_WORKSPACE_PRIVATE_KEY_BASE64;
-    if (base64Key) {
-      return Buffer.from(base64Key, "base64").toString("utf8");
-    }
-
-    return process.env.GOOGLE_WORKSPACE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+    return config.domain;
   }
 
   private isGoogleNotFound(error: unknown): boolean {

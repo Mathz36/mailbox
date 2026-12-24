@@ -1,4 +1,5 @@
 import { generateId } from "../../../shared/utils/generateId.js";
+import { WorkspaceSettingsRepository } from "../../settings/repositories/WorkspaceSettingsRepository.js";
 
 export type SyncJobType = "sync_contacts" | "sync_teams" | "sync_all" | "transfer_team";
 
@@ -28,12 +29,24 @@ export type SyncJobSnapshot = {
 };
 
 export function getSyncDelayMs(): number {
+  if (process.env.NODE_ENV === "test" || process.env.WORKSPACE_SYNC_DELAY_MS === "0") {
+    return 0;
+  }
+
+  try {
+    const config = new WorkspaceSettingsRepository().getResolvedConfig();
+    if (config.source === "database") {
+      return config.syncDelayMs;
+    }
+  } catch {
+    // Fallback to env/default
+  }
+
   const raw = process.env.WORKSPACE_SYNC_DELAY_MS;
   if (raw !== undefined && raw.trim() !== "") {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;
   }
-  if (process.env.NODE_ENV === "test") return 0;
   return 1000;
 }
 

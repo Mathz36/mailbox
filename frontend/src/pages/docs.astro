@@ -62,9 +62,16 @@ import AppFooter from "../components/AppFooter.astro";
             </article>
 
             <article class="panel p-5">
-              <h2 class="font-semibold">4. Sincronização em fila</h2>
+              <h2 class="font-semibold">4. Sincronização em fila e Prévia do Diretório</h2>
               <p class="mt-2 text-sm leading-6 text-slate-600">
-                Sincronizações em lote rodam em uma <strong>fila sequencial</strong> com intervalo configurável (<code>WORKSPACE_SYNC_DELAY_MS</code>) e retry com backoff exponencial, evitando estouro de cota da API do Google. A tela mostra o progresso ao vivo e mantém logs pesquisáveis pelos últimos 90 dias.
+                Sincronizações em lote rodam em uma <strong>fila sequencial</strong> com intervalo configurável e retry com backoff exponencial. A importação do diretório exibe uma <strong>prévia (Diff)</strong> com modos <strong>Mesclar</strong> ou <strong>Espelhar</strong> e checkboxes individuais antes de alterar qualquer contato local.
+              </p>
+            </article>
+
+            <article class="panel p-5 md:col-span-2">
+              <h2 class="font-semibold">5. Configurações do Google Workspace e Backups do SQLite</h2>
+              <p class="mt-2 text-sm leading-6 text-slate-600">
+                Na tela <strong>Configurações</strong>, você pode importar diretamente o arquivo <code>.json</code> da Service Account do Google Cloud, configurar domínio, admin e intervalo da fila, testar a conexão real nas duas APIs e salvar tudo <strong>criptografado (AES-256-GCM)</strong> no SQLite com confirmação da senha administrativa. A mesma tela gera e restaura backups consistentes do banco (<code>VACUUM INTO</code>), além do backup automático diário com retenção de 14 dias.
               </p>
             </article>
           </section>

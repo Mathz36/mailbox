@@ -71,6 +71,16 @@ export function getSqliteDatabase(filePath = getDatabaseFilePath("mailbox.db")):
     CREATE INDEX IF NOT EXISTS idx_sync_logs_created_at ON sync_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sync_logs_action ON sync_logs(action);
     CREATE INDEX IF NOT EXISTS idx_sync_logs_status ON sync_logs(status);
+
+    CREATE TABLE IF NOT EXISTS workspace_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      domain TEXT NOT NULL,
+      admin_email TEXT NOT NULL,
+      service_account_email TEXT NOT NULL,
+      private_key_encrypted TEXT NOT NULL,
+      sync_delay_ms INTEGER NOT NULL DEFAULT 1000,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   migrateLegacyJsonIfNeeded(db, dirname(filePath));

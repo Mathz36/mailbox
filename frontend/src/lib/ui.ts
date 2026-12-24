@@ -193,6 +193,73 @@ export function choiceModal(options: {
   });
 }
 
+export function passwordConfirmModal(options: ConfirmModalOptions): Promise<string | null> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "w-full max-w-lg rounded-xl border border-brand-100 bg-white p-0 shadow-2xl";
+
+    const buttonClass =
+      options.variant === "danger"
+        ? "btn-danger"
+        : options.variant === "warning"
+          ? "btn-warning"
+          : "btn-primary";
+
+    dialog.innerHTML = `
+      <form class="p-6">
+        <h2 class="text-lg font-bold text-brand-900">${escapeHtml(options.title)}</h2>
+        <p class="mt-2 text-sm leading-6 text-slate-600">${escapeHtml(options.message)}</p>
+        ${options.detailsHtml ? `<div class="mt-4">${options.detailsHtml}</div>` : ""}
+        <label class="mt-4 block space-y-1">
+          <span class="label">Confirme a senha administrativa</span>
+          <div class="flex gap-2">
+            <input data-pwd-input class="input" type="password" autocomplete="current-password" required placeholder="Digite a senha do admin" />
+            <button data-pwd-toggle type="button" class="btn-secondary shrink-0 px-3">Ver</button>
+          </div>
+        </label>
+        <div class="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" data-action="cancel" class="btn-secondary">${escapeHtml(options.cancelText ?? "Cancelar")}</button>
+          <button type="submit" class="${buttonClass}">${escapeHtml(options.confirmText ?? "Confirmar")}</button>
+        </div>
+      </form>
+    `;
+
+    const input = dialog.querySelector<HTMLInputElement>("[data-pwd-input]")!;
+    const toggle = dialog.querySelector<HTMLButtonElement>("[data-pwd-toggle]")!;
+    const form = dialog.querySelector("form")!;
+
+    toggle.addEventListener("click", () => {
+      const isPwd = input.type === "password";
+      input.type = isPwd ? "text" : "password";
+      toggle.textContent = isPwd ? "Ocultar" : "Ver";
+    });
+
+    const finish = (password: string | null) => {
+      dialog.close();
+      dialog.remove();
+      resolve(password);
+    };
+
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finish(null);
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) finish(null);
+    });
+    dialog.querySelector('[data-action="cancel"]')?.addEventListener("click", () => finish(null));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!input.value) return;
+      finish(input.value);
+    });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 export function skeletonRows(columns: number, rows = 5): string {
   return Array.from({ length: rows })
     .map(
