@@ -10,7 +10,12 @@ export class ApiError extends Error {
 }
 
 export function getApiUrl(): string {
-  return import.meta.env.PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3333/api`;
+  const configured = import.meta.env.PUBLIC_API_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (import.meta.env.DEV) {
+    return `${window.location.protocol}//${window.location.hostname}:3333/api`;
+  }
+  return "/api";
 }
 
 export function escapeHtml(value: unknown): string {

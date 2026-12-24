@@ -183,6 +183,37 @@ codigo,nome,email,equipe
 
 ---
 
+## Deploying with Docker & Easypanel
+
+MAILBOX ships with a multi-stage [`Dockerfile`](Dockerfile) that bundles both the Express API and the static Astro frontend into **one single container** on port **`3333`** (zero CORS issues, single URL).
+
+### Deploy on Easypanel
+
+1. Create a new **App** service in Easypanel.
+2. In **Source**, connect this GitHub repository (`Mathz36/mailbox`), branch `main`, build method **Dockerfile** (`Dockerfile` at repo root).
+3. In **Domains / Port**, expose port **`3333`** (healthcheck path: `/api/health`).
+4. In **Mounts (Volumes)**, add a persistent volume mounted at **`/data`** so `mailbox.db` and `/data/backups/` survive every redeploy.
+5. In **Environment**, set at minimum:
+   ```env
+   AUTH_USERNAME=admin
+   AUTH_PASSWORD=YourStrongPassword123!
+   AUTH_SESSION_SECRET=your-long-random-secret-at-least-32-chars
+   # Set to true when using HTTPS domain in Easypanel, or false for plain HTTP on LAN
+   AUTH_COOKIE_SECURE=true
+   WORKSPACE_SYNC_DELAY_MS=1000
+   ```
+6. Deploy, open your URL, sign in, and configure your Google Workspace Service Account directly in **Settings (`/settings`)**.
+
+### Run with Docker Compose
+
+```bash
+docker compose up -d --build
+```
+
+Access at `http://localhost:3333/login` (data persisted in the `mailbox_data` Docker volume at `/data`).
+
+---
+
 ## Testing, Typecheck & Build
 
 Backend:

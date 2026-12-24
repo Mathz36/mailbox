@@ -15,3 +15,9 @@ export function getDatabaseFilePath(filename: string): string {
 export function getOpenApiFilePath(): string {
   return resolve(projectRootDir, "docs", "openapi.yaml");
 }
+
+export function getFrontendDistDir(): string {
+  return process.env.FRONTEND_DIST_DIR
+    ? resolve(process.env.FRONTEND_DIST_DIR)
+    : resolve(projectRootDir, "frontend", "dist");
+}

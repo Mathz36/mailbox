@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import cors from "cors";
 import express from "express";
@@ -10,11 +11,12 @@ import { syncRoutes } from "./modules/google/routes/syncRoutes.js";
 import { settingsRoutes } from "./modules/settings/routes/settingsRoutes.js";
 import { errorHandler } from "./shared/middlewares/errorHandler.js";
 import { requireAuth } from "./shared/middlewares/requireAuth.js";
-import { getOpenApiFilePath } from "./shared/utils/paths.js";
+import { getFrontendDistDir, getOpenApiFilePath } from "./shared/utils/paths.js";
 
 export const app = express();
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 
 const allowedOrigins = process.env.CORS_ORIGINS
   ?.split(",")
@@ -77,12 +79,20 @@ app.get("/api/docs", (_request, response) => {
 });
 
 app.use("/api/auth", authRoutes);
-app.use(requireAuth);
-app.use("/api/contacts", contactRoutes);
-app.use("/api/teams", teamRoutes);
-app.use("/api/imports", importRoutes);
-app.use("/api/google", googleRoutes);
-app.use("/api/sync", syncRoutes);
-app.use("/api/settings", settingsRoutes);
+app.use("/api/contacts", requireAuth, contactRoutes);
+app.use("/api/teams", requireAuth, teamRoutes);
+app.use("/api/imports", requireAuth, importRoutes);
+app.use("/api/google", requireAuth, googleRoutes);
+app.use("/api/sync", requireAuth, syncRoutes);
+app.use("/api/settings", requireAuth, settingsRoutes);
+
+const frontendDistDir = getFrontendDistDir();
+const shouldServeFrontend =
+  process.env.SERVE_FRONTEND === "true" ||
+  (process.env.SERVE_FRONTEND !== "false" && process.env.NODE_ENV === "production" && existsSync(frontendDistDir));
+
+if (shouldServeFrontend && existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir, { extensions: ["html"] }));
+}
 
 app.use(errorHandler);

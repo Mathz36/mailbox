@@ -70,3 +70,13 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
         run: npm run build
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t mailbox:ci .

@@ -183,6 +183,37 @@ codigo,nome,email,equipe
 
 ---
 
+## Deploy com Docker e Easypanel
+
+O MAILBOX possui um [`Dockerfile`](Dockerfile) multi-stage que empacota o backend Express e o frontend estático Astro em **um único container** na porta **`3333`** (sem problemas de CORS e com apenas uma URL).
+
+### Subir no Easypanel
+
+1. Crie um novo serviço do tipo **App** no Easypanel.
+2. Em **Source**, conecte este repositório GitHub (`Mathz36/mailbox`), branch `main`, método de build **Dockerfile** (`Dockerfile` na raiz).
+3. Em **Domains / Port**, configure a porta **`3333`** (healthcheck: `/api/health`).
+4. Em **Mounts (Volumes)**, adicione um volume persistente montado em **`/data`** para que o `mailbox.db` e os backups em `/data/backups/` nunca se percam nos redeploys.
+5. Em **Environment**, configure no mínimo:
+   ```env
+   AUTH_USERNAME=admin
+   AUTH_PASSWORD=SuaSenhaForte123!
+   AUTH_SESSION_SECRET=sua-chave-aleatoria-forte-com-32-ou-mais-caracteres
+   # Use true se acessar via dominio HTTPS no Easypanel, ou false se acessar por HTTP puro na rede local
+   AUTH_COOKIE_SECURE=true
+   WORKSPACE_SYNC_DELAY_MS=1000
+   ```
+6. Faça o deploy, abra a URL, entre no sistema e configure sua Service Account do Google Workspace direto em **Configurações (`/settings`)**.
+
+### Rodar com Docker Compose
+
+```bash
+docker compose up -d --build
+```
+
+Acesse em `http://localhost:3333/login` (os dados ficam persistidos no volume Docker `mailbox_data` em `/data`).
+
+---
+
 ## Testes, Typecheck e Build
 
 Backend:

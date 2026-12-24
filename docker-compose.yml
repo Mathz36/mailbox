@@ -1,0 +1,26 @@
+services:
+  mailbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mailbox
+    restart: unless-stopped
+    ports:
+      - "3333:3333"
+    environment:
+      NODE_ENV: production
+      PORT: 3333
+      HOST: 0.0.0.0
+      MAILBOX_DATA_DIR: /data
+      SERVE_FRONTEND: "true"
+      AUTH_USERNAME: ${AUTH_USERNAME:-admin}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-ChangeMeStrong123!}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:-change-this-to-a-long-random-secret}
+      # Set to false when accessing over plain HTTP on a local network (no HTTPS)
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      WORKSPACE_SYNC_DELAY_MS: ${WORKSPACE_SYNC_DELAY_MS:-1000}
+    volumes:
+      - mailbox_data:/data
+
+volumes:
+  mailbox_data:
