@@ -14,7 +14,25 @@ import { getOpenApiFilePath } from "./shared/utils/paths.js";
 
 export const app = express();
 
-app.use(cors({ origin: true, credentials: true }));
+app.disable("x-powered-by");
+
+const allowedOrigins = process.env.CORS_ORIGINS
+  ?.split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : true,
+    credentials: true
+  })
+);
+app.use((_request, response, next) => {
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("X-Frame-Options", "DENY");
+  response.setHeader("Referrer-Policy", "same-origin");
+  next();
+});
 app.use(express.json());
 
 app.get("/api/health", (_request, response) => {

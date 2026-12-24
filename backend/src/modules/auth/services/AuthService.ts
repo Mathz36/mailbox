@@ -58,11 +58,17 @@ export class AuthService {
     return this.verify(token);
   }
 
-  verifyAdminPassword(password: string): void {
+  verifyAdminPassword(password: string, clientKey = "admin-verify"): void {
+    const rateKey = `admin:${clientKey}`;
+    this.assertNotRateLimited(rateKey);
+
     const expectedPassword = this.required("AUTH_PASSWORD");
     if (!password || !this.safeCompare(password, expectedPassword)) {
+      this.recordFailedAttempt(rateKey);
       throw new AppError("Senha administrativa invalida", 401);
     }
+
+    loginAttempts.delete(rateKey);
   }
 
   logout(response: Response): void {

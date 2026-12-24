@@ -3,7 +3,10 @@ import multer from "multer";
 import { ImportController } from "../controllers/ImportController.js";
 
 export const importRoutes = Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
 const controller = new ImportController();
 
 importRoutes.post("/contacts-csv/preview", upload.single("file"), (request, response, next) =>

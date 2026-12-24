@@ -58,9 +58,13 @@ describe("HTTP API integration (SQLite)", () => {
     await rm(tempDataDir, { recursive: true, force: true });
   });
 
-  it("exposes health and OpenAPI docs publicly", async () => {
+  it("exposes health and OpenAPI docs publicly with defensive HTTP headers", async () => {
     const health = await fetch(`${baseUrl}/api/health`);
     assert.equal(health.status, 200);
+    assert.equal(health.headers.get("x-powered-by"), null);
+    assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(health.headers.get("x-frame-options"), "DENY");
+    assert.equal(health.headers.get("referrer-policy"), "same-origin");
     assert.deepEqual(await health.json(), { status: "ok" });
 
     const spec = await fetch(`${baseUrl}/api/docs/openapi.yaml`);
