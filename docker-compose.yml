@@ -6,12 +6,19 @@ services:
     restart: unless-stopped
     ports:
       - "3333:3333"
-    # Configure AUTH_USERNAME, AUTH_PASSWORD, AUTH_SESSION_SECRET, AUTH_COOKIE_SECURE,
-    # and WORKSPACE_SYNC_DELAY_MS in Easypanel's Environment tab (so nothing here
-    # overrides panel-managed variables). For standalone local Docker Compose,
-    # copy backend/.env.example to .env and uncomment env_file below:
-    # env_file:
-    #   - .env
+    # Pass-through from .env (Easypanel Environment tab or local .env file) without hardcoded defaults
+    environment:
+      - AUTH_USERNAME
+      - AUTH_PASSWORD
+      - AUTH_SESSION_SECRET
+      - AUTH_COOKIE_SECURE
+      - WORKSPACE_SYNC_DELAY_MS
+      - CORS_ORIGINS
+      - GOOGLE_WORKSPACE_DOMAIN
+      - GOOGLE_WORKSPACE_ADMIN_EMAIL
+      - GOOGLE_WORKSPACE_SERVICE_ACCOUNT_EMAIL
+      - GOOGLE_WORKSPACE_PRIVATE_KEY
+      - GOOGLE_WORKSPACE_PRIVATE_KEY_BASE64
     volumes:
       - mailbox_data:/data
 
