@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { AppError } from "../../../shared/errors/AppError.js";
 import { ContactRepository } from "../../contacts/repositories/ContactRepository.js";
 import { ClearSyncLogsService } from "../../sync/services/ClearSyncLogsService.js";
@@ -12,9 +13,24 @@ import { SyncContactService } from "../services/SyncContactService.js";
 import { SyncTeamGroupsService } from "../services/SyncTeamGroupsService.js";
 import { createSyncJob, getSyncJob, listSyncJobs } from "../services/WorkspaceSyncQueue.js";
 
+const importDirectoryBodySchema = z
+  .object({
+    mode: z.enum(["merge", "replace"]).optional(),
+    addEmails: z.array(z.string().email()).optional(),
+    updateEmails: z.array(z.string().email()).optional(),
+    removeEmails: z.array(z.string().email()).optional()
+  })
+  .optional();
+
 export class SyncController {
-  async directory(_request: Request, response: Response): Promise<Response> {
-    const result = await new ImportDirectoryContactsService().execute();
+  async directoryPreview(_request: Request, response: Response): Promise<Response> {
+    const preview = await new ImportDirectoryContactsService().preview();
+    return response.json(preview);
+  }
+
+  async directory(request: Request, response: Response): Promise<Response> {
+    const options = importDirectoryBodySchema.parse(request.body) ?? {};
+    const result = await new ImportDirectoryContactsService().execute(options);
     return response.json(result);
   }
 

@@ -14,7 +14,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   <section class="panel p-6">
     <p class="mb-4 text-sm text-slate-500">
-      As sincronizações em lote rodam em uma <strong>fila sequencial</strong> (um contato/grupo por vez, respeitando os limites da API do Google Workspace). A importação do diretório consulta somente os grupos das equipes cadastradas no MAILBOX e ignora endereços internos do domínio.
+      As sincronizações em lote rodam em uma <strong>fila sequencial</strong> (um contato/grupo por vez, respeitando os limites da API do Google Workspace). Ao clicar em <strong>Importar contatos do diretório</strong>, você verá uma <strong>prévia completa (Diff)</strong> antes de aplicar qualquer mudança no SQLite.
     </p>
     <div class="flex flex-wrap gap-3">
       <button id="importDirectory" type="button" class="btn-primary">Importar contatos do diretório</button>
@@ -87,12 +87,56 @@ import AppLayout from "../layouts/AppLayout.astro";
       <button id="nextPage" type="button" class="btn-secondary">Próxima</button>
     </div>
   </section>
+
+  <dialog id="directoryPreviewDialog" class="w-full max-w-3xl rounded-xl border border-brand-100 bg-white p-0 shadow-2xl">
+    <div class="max-h-[85vh] overflow-y-auto p-6">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-brand-900">Prévia da importação do diretório (Diff)</h2>
+          <p class="mt-1 text-sm text-slate-600">
+            Revise e ajuste o que será importado, atualizado ou removido no MAILBOX. Nenhuma alteração foi aplicada ainda.
+          </p>
+        </div>
+        <button id="closeDirPreview" type="button" class="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button>
+      </div>
+
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <label class="cursor-pointer rounded-lg border-2 border-brand-200 bg-brand-50/50 p-3 transition has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+          <div class="flex items-center gap-2">
+            <input type="radio" name="dirMode" value="merge" checked class="h-4 w-4 text-brand-600" />
+            <span class="text-sm font-bold text-brand-900">Mesclar (padrão / mais seguro)</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-600">
+            Importa novos e atualiza alterados do Workspace, mantendo intactos os contatos que existem somente no MAILBOX.
+          </p>
+        </label>
+        <label class="cursor-pointer rounded-lg border-2 border-slate-200 bg-white p-3 transition has-[:checked]:border-amber-600 has-[:checked]:bg-amber-50/50">
+          <div class="flex items-center gap-2">
+            <input type="radio" name="dirMode" value="replace" class="h-4 w-4 text-amber-600" />
+            <span class="text-sm font-bold text-brand-900">Espelhar Workspace</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-600">
+            Importa novos, atualiza alterados e marca para remoção local os contatos que não estão no Google Workspace.
+          </p>
+        </label>
+      </div>
+
+      <div id="dirSummaryCards" class="mt-4 grid grid-cols-3 gap-3"></div>
+      <div id="dirSections" class="mt-4 space-y-4"></div>
+
+      <div class="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-brand-100 pt-4">
+        <button id="cancelDirPreview" type="button" class="btn-secondary">Cancelar</button>
+        <button id="applyDirImportBtn" type="button" class="btn-primary">Aplicar importação</button>
+      </div>
+    </div>
+  </dialog>
 </AppLayout>
 
 <script>
   import { api, debounce, escapeHtml, formatDate, waitForAuth } from "../lib/api";
   import {
     confirmModal,
+    enableBackdropClose,
     runJobProgressModal,
     setButtonLoading,
     skeletonRows,
@@ -128,13 +172,38 @@ import AppLayout from "../layouts/AppLayout.astro";
     message: string;
   };
 
+  type DirectoryPreview = {
+    totalInDirectory: number;
+    toAdd: Array<{
+      code: string;
+      name: string;
+      displayName: string;
+      email: string;
+      teamName: string;
+    }>;
+    toUpdate: Array<{
+      id: string;
+      email: string;
+      before: { code: string; name: string; teamName: string };
+      after: { code: string; name: string; teamName: string };
+    }>;
+    unchanged: number;
+    onlyLocal: Array<{
+      id: string;
+      code: string;
+      name: string;
+      displayName: string;
+      email: string;
+      teamName: string;
+    }>;
+  };
+
   type ImportDirectoryResult = {
+    mode: "merge" | "replace";
     added: number;
     updated: number;
     removed: number;
-    assignedToTeams: number;
-    assignedToNoTeam: number;
-    ignored: number;
+    keptLocal: number;
   };
 
   const logs = document.querySelector<HTMLDivElement>("#logs")!;
@@ -155,9 +224,17 @@ import AppLayout from "../layouts/AppLayout.astro";
   const syncTeamsBtn = document.querySelector<HTMLButtonElement>("#syncTeams")!;
   const syncAllBtn = document.querySelector<HTMLButtonElement>("#syncAll")!;
 
+  const dirDialog = document.querySelector<HTMLDialogElement>("#directoryPreviewDialog")!;
+  const dirSummaryCards = document.querySelector<HTMLDivElement>("#dirSummaryCards")!;
+  const dirSections = document.querySelector<HTMLDivElement>("#dirSections")!;
+  const applyDirImportBtn = document.querySelector<HTMLButtonElement>("#applyDirImportBtn")!;
+
+  enableBackdropClose(dirDialog);
+
   let currentPage = 1;
   let pagination: Pagination | null = null;
   let logsRequestId = 0;
+  let currentDirPreview: DirectoryPreview | null = null;
 
   const statusBadge = (status: string) =>
     status === "error"
@@ -229,6 +306,226 @@ import AppLayout from "../layouts/AppLayout.astro";
       : status.message;
   }
 
+  function getDirMode(): "merge" | "replace" {
+    const checked = document.querySelector<HTMLInputElement>('input[name="dirMode"]:checked');
+    return checked?.value === "replace" ? "replace" : "merge";
+  }
+
+  function getCheckedEmails(group: "add" | "update" | "remove"): string[] {
+    return [...dirSections.querySelectorAll<HTMLInputElement>(`input[data-dir-group="${group}"]:checked`)].map(
+      (input) => input.value
+    );
+  }
+
+  function updateApplyButtonSummary() {
+    const addCount = getCheckedEmails("add").length;
+    const updateCount = getCheckedEmails("update").length;
+    const removeCount = getCheckedEmails("remove").length;
+    const totalSelected = addCount + updateCount + removeCount;
+
+    applyDirImportBtn.textContent =
+      totalSelected === 0
+        ? "Nenhuma alteração selecionada"
+        : `Aplicar (+${addCount} novos, ~${updateCount} alterados, -${removeCount} removidos)`;
+    applyDirImportBtn.disabled = totalSelected === 0;
+    applyDirImportBtn.className = removeCount > 0 ? "btn-danger" : "btn-primary";
+  }
+
+  function renderDirectoryPreview(preview: DirectoryPreview) {
+    currentDirPreview = preview;
+    const mode = getDirMode();
+
+    dirSummaryCards.innerHTML = `
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+        <p class="text-xs text-emerald-800">Novos do Workspace</p>
+        <p class="text-2xl font-bold text-emerald-700">+${preview.toAdd.length}</p>
+      </div>
+      <div class="rounded-lg border border-brand-200 bg-brand-50 p-3">
+        <p class="text-xs text-brand-800">Alterados no Workspace</p>
+        <p class="text-2xl font-bold text-brand-700">${preview.toUpdate.length}</p>
+      </div>
+      <div class="rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <p class="text-xs text-amber-900">Somente no MAILBOX</p>
+        <p class="text-2xl font-bold text-amber-700">${preview.onlyLocal.length}</p>
+      </div>
+    `;
+
+    const sections: string[] = [];
+
+    if (preview.toAdd.length > 0) {
+      sections.push(`
+        <section class="rounded-lg border border-emerald-200 bg-white p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-emerald-900">Novos do Workspace (${preview.toAdd.length})</h3>
+            <div class="flex gap-2 text-xs">
+              <button type="button" data-toggle-all="add" data-checked="true" class="font-semibold text-brand-600 hover:underline">Marcar todos</button>
+              <button type="button" data-toggle-all="add" data-checked="false" class="font-semibold text-slate-500 hover:underline">Desmarcar</button>
+            </div>
+          </div>
+          <div class="mt-2 max-h-44 space-y-1.5 overflow-y-auto text-xs">
+            ${preview.toAdd
+              .map(
+                (item) => `
+              <label class="flex items-start gap-2 rounded bg-emerald-50/50 px-2.5 py-2">
+                <input type="checkbox" data-dir-group="add" value="${escapeHtml(item.email)}" checked class="mt-0.5 h-4 w-4 rounded text-emerald-600" />
+                <span class="min-w-0">
+                  <strong class="text-brand-900">${escapeHtml(item.displayName)}</strong>
+                  <span class="text-slate-600">(${escapeHtml(item.email)})</span>
+                  <span class="ml-1 rounded bg-white px-1.5 py-0.5 font-medium text-emerald-800">→ ${escapeHtml(item.teamName)}</span>
+                </span>
+              </label>
+            `
+              )
+              .join("")}
+          </div>
+        </section>
+      `);
+    }
+
+    if (preview.toUpdate.length > 0) {
+      sections.push(`
+        <section class="rounded-lg border border-brand-200 bg-white p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-brand-900">Alterados no Workspace (${preview.toUpdate.length})</h3>
+            <div class="flex gap-2 text-xs">
+              <button type="button" data-toggle-all="update" data-checked="true" class="font-semibold text-brand-600 hover:underline">Marcar todos</button>
+              <button type="button" data-toggle-all="update" data-checked="false" class="font-semibold text-slate-500 hover:underline">Desmarcar</button>
+            </div>
+          </div>
+          <div class="mt-2 max-h-44 space-y-1.5 overflow-y-auto text-xs">
+            ${preview.toUpdate
+              .map(
+                (item) => `
+              <label class="flex items-start gap-2 rounded bg-brand-50/50 px-2.5 py-2">
+                <input type="checkbox" data-dir-group="update" value="${escapeHtml(item.email)}" checked class="mt-0.5 h-4 w-4 rounded text-brand-600" />
+                <span class="min-w-0">
+                  <strong class="text-brand-900">${escapeHtml(item.email)}</strong>
+                  <span class="mt-0.5 block text-slate-600">
+                    ${escapeHtml(item.before.code)} - ${escapeHtml(item.before.name)} (${escapeHtml(item.before.teamName)})
+                    → <strong class="text-brand-900">${escapeHtml(item.after.code)} - ${escapeHtml(item.after.name)} (${escapeHtml(item.after.teamName)})</strong>
+                  </span>
+                </span>
+              </label>
+            `
+              )
+              .join("")}
+          </div>
+        </section>
+      `);
+    }
+
+    if (preview.onlyLocal.length > 0) {
+      const checkedAttr = mode === "replace" ? "checked" : "";
+      sections.push(`
+        <section class="rounded-lg border border-amber-300 bg-amber-50/40 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-amber-950">Somente no MAILBOX — ausentes no Workspace (${preview.onlyLocal.length})</h3>
+            <div class="flex gap-2 text-xs">
+              <button type="button" data-toggle-all="remove" data-checked="true" class="font-semibold text-red-600 hover:underline">Marcar para remover</button>
+              <button type="button" data-toggle-all="remove" data-checked="false" class="font-semibold text-slate-600 hover:underline">Manter todos</button>
+            </div>
+          </div>
+          <p class="mt-1.5 rounded bg-amber-100/80 px-2.5 py-1.5 text-xs text-amber-950">
+            Marque apenas os contatos que você deseja <strong>remover do MAILBOX</strong>. Se você cadastrou ou importou via CSV e ainda não sincronizou, deixe desmarcado para mantê-los e depois use <strong>Sincronizar contatos</strong>.
+          </p>
+          <div class="mt-2 max-h-44 space-y-1.5 overflow-y-auto text-xs">
+            ${preview.onlyLocal
+              .map(
+                (item) => `
+              <label class="flex items-start gap-2 rounded bg-white px-2.5 py-2">
+                <input type="checkbox" data-dir-group="remove" value="${escapeHtml(item.email)}" ${checkedAttr} class="mt-0.5 h-4 w-4 rounded text-red-600" />
+                <span class="min-w-0">
+                  <strong class="text-brand-900">${escapeHtml(item.displayName)}</strong>
+                  <span class="text-slate-600">(${escapeHtml(item.email)}) · ${escapeHtml(item.teamName)}</span>
+                </span>
+              </label>
+            `
+              )
+              .join("")}
+          </div>
+        </section>
+      `);
+    }
+
+    if (sections.length === 0) {
+      sections.push(
+        `<p class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">Nenhuma diferença encontrada — o MAILBOX já está idêntico ao diretório do Google Workspace (${preview.unchanged} contato(s) sincronizado(s)).</p>`
+      );
+    }
+
+    dirSections.innerHTML = sections.join("");
+    updateApplyButtonSummary();
+  }
+
+  document.querySelectorAll<HTMLInputElement>('input[name="dirMode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      const mode = getDirMode();
+      dirSections.querySelectorAll<HTMLInputElement>('input[data-dir-group="remove"]').forEach((input) => {
+        input.checked = mode === "replace";
+      });
+      updateApplyButtonSummary();
+    });
+  });
+
+  dirSections.addEventListener("change", () => updateApplyButtonSummary());
+  dirSections.addEventListener("click", (event) => {
+    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-toggle-all]");
+    if (!btn) return;
+    const group = btn.dataset.toggleAll;
+    const checked = btn.dataset.checked === "true";
+    dirSections.querySelectorAll<HTMLInputElement>(`input[data-dir-group="${group}"]`).forEach((input) => {
+      input.checked = checked;
+    });
+    updateApplyButtonSummary();
+  });
+
+  document.querySelector("#closeDirPreview")?.addEventListener("click", () => dirDialog.close());
+  document.querySelector("#cancelDirPreview")?.addEventListener("click", () => dirDialog.close());
+
+  applyDirImportBtn.addEventListener("click", async () => {
+    if (!currentDirPreview) return;
+
+    const mode = getDirMode();
+    const addEmails = getCheckedEmails("add");
+    const updateEmails = getCheckedEmails("update");
+    const removeEmails = getCheckedEmails("remove");
+
+    if (removeEmails.length > 0) {
+      dirDialog.close();
+      const confirmed = await confirmModal({
+        title: "Confirmar remoção de contatos locais",
+        message: `Você marcou ${removeEmails.length} contato(s) somente locais para serem removidos do MAILBOX junto com esta importação. Deseja realmente prosseguir?`,
+        confirmText: `Sim, remover ${removeEmails.length} e aplicar`,
+        variant: "danger"
+      });
+      if (!confirmed) {
+        dirDialog.showModal();
+        return;
+      }
+      dirDialog.showModal();
+    }
+
+    setButtonLoading(applyDirImportBtn, true, "Aplicando...");
+    try {
+      const result = await api<ImportDirectoryResult>("/sync/directory", {
+        method: "POST",
+        body: JSON.stringify({ mode, addEmails, updateEmails, removeEmails })
+      });
+      dirDialog.close();
+      toast(
+        `Diretório aplicado: +${result.added} novo(s), ~${result.updated} atualizado(s), -${result.removed} removido(s), ${result.keptLocal} mantido(s) localmente.`,
+        "success",
+        7000
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao aplicar importação do diretório.", "error");
+    } finally {
+      setButtonLoading(applyDirImportBtn, false);
+    }
+  });
+
   async function runQueuedSync(path: string, button: HTMLButtonElement, loadingLabel: string) {
     setButtonLoading(button, true, loadingLabel);
     try {
@@ -258,26 +555,15 @@ import AppLayout from "../layouts/AppLayout.astro";
   syncAllBtn.addEventListener("click", () => void runQueuedSync("/sync/all", syncAllBtn, "Enfileirando..."));
 
   importDirBtn.addEventListener("click", async () => {
-    const confirmed = await confirmModal({
-      title: "Importar contatos do diretório",
-      message: "A lista local de contatos será substituída pelo estado atual do diretório compartilhado do Google Workspace. Deseja continuar?",
-      confirmText: "Importar diretório",
-      variant: "warning"
-    });
-    if (!confirmed) return;
-
-    setButtonLoading(importDirBtn, true, "Importando diretório...");
+    setButtonLoading(importDirBtn, true, "Analisando diretório...");
     try {
-      const result = await api<ImportDirectoryResult>("/sync/directory", { method: "POST" });
-      toast(
-        `Diretório importado: ${result.added} novo(s), ${result.updated} atualizado(s), ${result.removed} removido(s), ${result.assignedToTeams} em equipes, ${result.assignedToNoTeam} em SEM-EQUIPE.`,
-        "success",
-        7000
-      );
-      currentPage = 1;
-      await loadLogs();
+      const preview = await api<DirectoryPreview>("/sync/directory/preview", { method: "POST" });
+      const mergeRadio = document.querySelector<HTMLInputElement>('input[name="dirMode"][value="merge"]');
+      if (mergeRadio) mergeRadio.checked = true;
+      renderDirectoryPreview(preview);
+      dirDialog.showModal();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Erro ao importar diretório.", "error");
+      toast(error instanceof Error ? error.message : "Erro ao analisar diretório do Google Workspace.", "error");
     } finally {
       setButtonLoading(importDirBtn, false);
     }

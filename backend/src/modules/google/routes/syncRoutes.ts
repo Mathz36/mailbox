@@ -4,6 +4,9 @@ import { SyncController } from "../controllers/SyncController.js";
 export const syncRoutes = Router();
 const controller = new SyncController();
 
+syncRoutes.post("/directory/preview", (request, response, next) =>
+  controller.directoryPreview(request, response).catch(next)
+);
 syncRoutes.post("/directory", (request, response, next) => controller.directory(request, response).catch(next));
 syncRoutes.post("/contact/:id", (request, response, next) => controller.contact(request, response).catch(next));
 syncRoutes.post("/contacts", (request, response, next) => controller.contacts(request, response).catch(next));

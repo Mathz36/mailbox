@@ -159,6 +159,64 @@ describe("CSV Diff/Import/Export, Directory Import, and Sync services", () => {
     assert.equal(joao?.teamId, comercial.id);
   });
 
+  it("previews directory diff and applies selective merge/replace choices safely", async () => {
+    process.env.GOOGLE_WORKSPACE_DOMAIN = "dominio.com.br";
+    const comercial = await teamRepo.save(new Team({ name: "Comercial" }));
+    await contactRepo.save(
+      new Contact({ code: "101", name: "Joao Antigo", email: "joao@externo.com", teamId: comercial.id })
+    );
+    await contactRepo.save(
+      new Contact({ code: "999", name: "Local Ainda Nao Sincronizado", email: "local@externo.com", teamId: comercial.id })
+    );
+
+    const directoryContacts: GoogleDirectoryContact[] = [
+      { resourceName: "r1", displayName: "101 - Joao Atualizado", email: "joao@externo.com" },
+      { resourceName: "r2", displayName: "202 - Novo Externo", email: "novo@externo.com" },
+      { resourceName: "r3", displayName: "203 - Ignorar Esse", email: "skip@externo.com" }
+    ];
+
+    const provider: GoogleContactsProvider = {
+      listDirectoryContacts: async () => directoryContacts,
+      listTeamMemberEmails: async (team) => (team.name === "Comercial" ? ["joao@externo.com", "novo@externo.com"] : []),
+      contactExists: async () => false,
+      contactBelongsToGroup: async () => false,
+      syncContact: async () => ({}),
+      updateContact: async () => ({}),
+      deleteContact: async () => undefined,
+      deleteContactStrict: async () => undefined,
+      teamGroupExists: async () => false,
+      syncTeamGroup: async () => undefined,
+      deleteTeamGroup: async () => undefined,
+      addContactToGroup: async () => undefined,
+      removeContactFromGroup: async () => undefined
+    };
+
+    const service = new ImportDirectoryContactsService(contactRepo, provider, syncLogRepo, teamRepo);
+    const preview = await service.preview();
+    assert.equal(preview.toAdd.length, 2);
+    assert.equal(preview.toUpdate.length, 1);
+    assert.equal(preview.onlyLocal.length, 1);
+    assert.equal(preview.onlyLocal[0].email, "local@externo.com");
+
+    // Apply selective merge: add only novo@externo.com, update joao, keep local@externo.com!
+    const result = await service.execute({
+      mode: "merge",
+      addEmails: ["novo@externo.com"],
+      updateEmails: ["joao@externo.com"],
+      removeEmails: []
+    });
+
+    assert.equal(result.added, 1);
+    assert.equal(result.updated, 1);
+    assert.equal(result.removed, 0);
+    assert.equal(result.keptLocal, 1);
+
+    assert.ok(await contactRepo.findByEmail("local@externo.com"));
+    assert.ok(await contactRepo.findByEmail("novo@externo.com"));
+    assert.equal(await contactRepo.findByEmail("skip@externo.com"), undefined);
+    assert.equal((await contactRepo.findByEmail("joao@externo.com"))?.name, "Joao Atualizado");
+  });
+
   it("records error SyncLogs and continues batch sync on partial failures", async () => {
     const teamOk = await teamRepo.save(new Team({ name: "Comercial" }));
     const teamFail = await teamRepo.save(new Team({ name: "Juridico" }));

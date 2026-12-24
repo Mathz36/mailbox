@@ -439,10 +439,65 @@ paths:
           $ref: "#/components/responses/NotFound"
         "502":
           $ref: "#/components/responses/WorkspaceError"
+  /sync/directory/preview:
+    post:
+      tags: [Sync]
+      summary: Analisa o diretorio compartilhado do Google Workspace e retorna a previa (Diff) sem alterar o SQLite.
+      responses:
+        "200":
+          description: Previa de diferencas entre Workspace e MAILBOX.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalInDirectory:
+                    type: integer
+                  toAdd:
+                    type: array
+                    items:
+                      type: object
+                  toUpdate:
+                    type: array
+                    items:
+                      type: object
+                  unchanged:
+                    type: integer
+                  onlyLocal:
+                    type: array
+                    items:
+                      type: object
+        "502":
+          $ref: "#/components/responses/WorkspaceError"
   /sync/directory:
     post:
       tags: [Sync]
-      summary: Importa contatos externos do diretorio compartilhado do Workspace para o SQLite local.
+      summary: Importa contatos externos do diretorio compartilhado do Workspace para o SQLite local (mesclar ou espelhar com selecao opcional por e-mail).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [merge, replace]
+                addEmails:
+                  type: array
+                  items:
+                    type: string
+                    format: email
+                updateEmails:
+                  type: array
+                  items:
+                    type: string
+                    format: email
+                removeEmails:
+                  type: array
+                  items:
+                    type: string
+                    format: email
       responses:
         "200":
           description: Diretorio importado.
