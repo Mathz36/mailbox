@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
 import { AppError } from "../../../shared/errors/AppError.js";
+import { ContactRepository } from "../repositories/ContactRepository.js";
 import { createContactSchema, listContactsSchema, updateContactSchema } from "../schemas/contactSchemas.js";
 import { CreateContactService } from "../services/CreateContactService.js";
 import { DeleteContactService } from "../services/DeleteContactService.js";
 import { ExportContactsCsvService } from "../services/ExportContactsCsvService.js";
 import { ListContactsService } from "../services/ListContactsService.js";
 import { UpdateContactService } from "../services/UpdateContactService.js";
-import { ContactRepository } from "../repositories/ContactRepository.js";
 
 export class ContactController {
   async index(request: Request, response: Response): Promise<Response> {
@@ -41,12 +41,8 @@ export class ContactController {
   }
 
   async delete(request: Request, response: Response): Promise<Response> {
-    await new DeleteContactService().execute(request.params.id);
+    const forceLocal = request.query.forceLocal === "true";
+    await new DeleteContactService().execute(request.params.id, { forceLocal });
     return response.status(204).send();
-  }
-
-  async deactivate(request: Request, response: Response): Promise<Response> {
-    const contact = await new UpdateContactService().execute(request.params.id, { active: false });
-    return response.json(contact);
   }
 }

@@ -12,7 +12,6 @@ type UpdateContactInput = {
   name?: string;
   email?: string;
   teamId?: string;
-  active?: boolean;
 };
 
 export class UpdateContactService {
@@ -63,11 +62,9 @@ export class UpdateContactService {
       nextEmail !== previousContact.email;
     const emailChanged = nextEmail !== previousContact.email;
     const teamChanged = previousTeam?.id !== nextTeam?.id;
-    const workspaceChangesRequired = directoryFieldsChanged || teamChanged;
 
-    if (!workspaceChangesRequired) {
-      contact.update(input);
-      return this.contactRepository.update(contact);
+    if (!directoryFieldsChanged && !teamChanged) {
+      return contact;
     }
 
     await this.ensureContactExistsInWorkspace(previousContact, previousTeam);
@@ -116,13 +113,26 @@ export class UpdateContactService {
 
   private async ensureContactExistsInWorkspace(contact: Contact, team?: Team): Promise<void> {
     if (!(await this.googleContactsProvider.contactExists(contact.email))) {
-      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409);
+      throw new AppError("Contato nao encontrado no diretorio do Google Workspace", 409, {
+        code: "WORKSPACE_CONTACT_NOT_FOUND",
+        contactId: contact.id,
+        email: contact.email,
+        canResync: true,
+        canDeleteLocal: true
+      });
     }
 
     if (team && !isLocalOnlyTeam(team.name)) {
       const belongsToGroup = await this.googleContactsProvider.contactBelongsToGroup(contact, team.name);
       if (!belongsToGroup) {
-        throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409);
+        throw new AppError(`Contato nao encontrado no grupo da equipe ${team.name}`, 409, {
+          code: "WORKSPACE_GROUP_MEMBERSHIP_MISMATCH",
+          contactId: contact.id,
+          email: contact.email,
+          teamName: team.name,
+          canResync: true,
+          canDeleteLocal: true
+        });
       }
     }
   }

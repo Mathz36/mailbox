@@ -7,7 +7,6 @@ export type ContactProps = {
   displayName?: string;
   email: string;
   teamId?: string;
-  active?: boolean;
   googleResourceName?: string;
   lastSyncedAt?: string;
   createdAt?: string;
@@ -21,7 +20,6 @@ export class Contact {
   displayName: string;
   email: string;
   teamId?: string;
-  active: boolean;
   googleResourceName?: string;
   lastSyncedAt?: string;
   createdAt: string;
@@ -36,7 +34,6 @@ export class Contact {
     this.displayName = Contact.makeDisplayName(this.code, this.name);
     this.email = props.email.trim().toLowerCase();
     this.teamId = props.teamId;
-    this.active = props.active ?? true;
     this.googleResourceName = props.googleResourceName;
     this.lastSyncedAt = props.lastSyncedAt;
     this.createdAt = props.createdAt ?? now;
@@ -52,7 +49,6 @@ export class Contact {
     if (props.name !== undefined) this.name = props.name.trim();
     if (props.email !== undefined) this.email = props.email.trim().toLowerCase();
     if (props.teamId !== undefined) this.teamId = props.teamId;
-    if (props.active !== undefined) this.active = props.active;
     if (props.googleResourceName !== undefined) this.googleResourceName = props.googleResourceName;
     if (props.lastSyncedAt !== undefined) this.lastSyncedAt = props.lastSyncedAt;
 

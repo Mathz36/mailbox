@@ -9,5 +9,7 @@ syncRoutes.post("/contact/:id", (request, response, next) => controller.contact(
 syncRoutes.post("/contacts", (request, response, next) => controller.contacts(request, response).catch(next));
 syncRoutes.post("/teams", (request, response, next) => controller.teams(request, response).catch(next));
 syncRoutes.post("/all", (request, response, next) => controller.all(request, response).catch(next));
+syncRoutes.get("/jobs", (request, response, next) => controller.jobs(request, response).catch(next));
+syncRoutes.get("/jobs/:jobId", (request, response, next) => controller.jobStatus(request, response).catch(next));
 syncRoutes.get("/logs", (request, response, next) => controller.logs(request, response).catch(next));
 syncRoutes.delete("/logs", (request, response, next) => controller.clearLogs(request, response).catch(next));

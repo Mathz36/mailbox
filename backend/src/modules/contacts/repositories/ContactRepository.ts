@@ -1,51 +1,159 @@
-import { JsonDatabase } from "../../../database/JsonDatabase.js";
-import { getDatabaseFilePath } from "../../../shared/utils/paths.js";
+import type { DatabaseSync } from "node:sqlite";
+import { getSqliteDatabase, runInTransaction } from "../../../database/SqliteDatabase.js";
 import { Contact } from "../entities/Contact.js";
 
-export class ContactRepository {
-  private readonly database: JsonDatabase<Contact[]>;
+type ContactRow = {
+  id: string;
+  code: string;
+  name: string;
+  display_name: string;
+  email: string;
+  team_id: string | null;
+  google_resource_name: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
-  constructor(filePath = getDatabaseFilePath("contacts.json")) {
-    this.database = new JsonDatabase<Contact[]>(filePath, []);
+function toEntity(row: ContactRow): Contact {
+  return new Contact({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    displayName: row.display_name,
+    email: row.email,
+    teamId: row.team_id ?? undefined,
+    googleResourceName: row.google_resource_name ?? undefined,
+    lastSyncedAt: row.last_synced_at ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  });
+}
+
+export class ContactRepository {
+  private readonly dbPath?: string;
+
+  constructor(dbPath?: string) {
+    this.dbPath = dbPath;
+  }
+
+  private db(): DatabaseSync {
+    return getSqliteDatabase(this.dbPath);
   }
 
   async findAll(): Promise<Contact[]> {
-    const contacts = await this.database.read();
-    return contacts.map((contact) => new Contact(contact));
+    const rows = this.db()
+      .prepare("SELECT * FROM contacts ORDER BY created_at DESC, code ASC")
+      .all() as ContactRow[];
+    return rows.map(toEntity);
   }
 
   async findById(id: string): Promise<Contact | undefined> {
-    return (await this.findAll()).find((contact) => contact.id === id);
+    const row = this.db().prepare("SELECT * FROM contacts WHERE id = ?").get(id) as ContactRow | undefined;
+    return row ? toEntity(row) : undefined;
   }
 
   async findByCode(code: string): Promise<Contact | undefined> {
-    return (await this.findAll()).find((contact) => contact.code === code.trim());
+    const row = this.db()
+      .prepare("SELECT * FROM contacts WHERE code = ?")
+      .get(code.trim()) as ContactRow | undefined;
+    return row ? toEntity(row) : undefined;
   }
 
   async findByEmail(email: string): Promise<Contact | undefined> {
-    return (await this.findAll()).find((contact) => contact.email === email.trim().toLowerCase());
+    const row = this.db()
+      .prepare("SELECT * FROM contacts WHERE email = ?")
+      .get(email.trim().toLowerCase()) as ContactRow | undefined;
+    return row ? toEntity(row) : undefined;
+  }
+
+  async findByTeamId(teamId: string): Promise<Contact[]> {
+    const rows = this.db()
+      .prepare("SELECT * FROM contacts WHERE team_id = ? ORDER BY code ASC, name ASC")
+      .all(teamId) as ContactRow[];
+    return rows.map(toEntity);
   }
 
   async save(contact: Contact): Promise<Contact> {
-    await this.database.update((contacts) => [...contacts.map((item) => new Contact(item)), contact]);
+    this.db()
+      .prepare(`
+        INSERT INTO contacts
+          (id, code, name, display_name, email, team_id, google_resource_name, last_synced_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        contact.id,
+        contact.code,
+        contact.name,
+        contact.displayName,
+        contact.email,
+        contact.teamId ?? null,
+        contact.googleResourceName ?? null,
+        contact.lastSyncedAt ?? null,
+        contact.createdAt,
+        contact.updatedAt
+      );
     return contact;
   }
 
   async replaceAll(contacts: Contact[]): Promise<Contact[]> {
-    await this.database.write(contacts);
+    const db = this.db();
+    runInTransaction(db, () => {
+      db.exec("DELETE FROM contacts");
+      const insert = db.prepare(`
+        INSERT INTO contacts
+          (id, code, name, display_name, email, team_id, google_resource_name, last_synced_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const contact of contacts) {
+        insert.run(
+          contact.id,
+          contact.code,
+          contact.name,
+          contact.displayName,
+          contact.email,
+          contact.teamId ?? null,
+          contact.googleResourceName ?? null,
+          contact.lastSyncedAt ?? null,
+          contact.createdAt,
+          contact.updatedAt
+        );
+      }
+    });
     return contacts;
   }
 
   async update(contact: Contact): Promise<Contact> {
-    await this.database.update((contacts) =>
-      contacts.map((item) => (item.id === contact.id ? contact : new Contact(item)))
-    );
+    this.db()
+      .prepare(`
+        UPDATE contacts
+        SET code = ?, name = ?, display_name = ?, email = ?, team_id = ?,
+            google_resource_name = ?, last_synced_at = ?, updated_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        contact.code,
+        contact.name,
+        contact.displayName,
+        contact.email,
+        contact.teamId ?? null,
+        contact.googleResourceName ?? null,
+        contact.lastSyncedAt ?? null,
+        contact.updatedAt,
+        contact.id
+      );
     return contact;
   }
 
+  async reassignTeam(fromTeamId: string, toTeamId: string): Promise<number> {
+    const now = new Date().toISOString();
+    const result = this.db()
+      .prepare("UPDATE contacts SET team_id = ?, updated_at = ? WHERE team_id = ?")
+      .run(toTeamId, now, fromTeamId);
+    return Number(result.changes);
+  }
+
   async delete(id: string): Promise<void> {
-    await this.database.update((contacts) =>
-      contacts.filter((contact) => contact.id !== id).map((item) => new Contact(item))
-    );
+    this.db().prepare("DELETE FROM contacts WHERE id = ?").run(id);
   }
 }

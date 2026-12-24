@@ -3,17 +3,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { closeSqliteDatabase } from "../src/database/SqliteDatabase.js";
 import { Contact } from "../src/modules/contacts/entities/Contact.js";
 import { ContactRepository } from "../src/modules/contacts/repositories/ContactRepository.js";
 import { CreateContactService } from "../src/modules/contacts/services/CreateContactService.js";
 import { DeleteContactService } from "../src/modules/contacts/services/DeleteContactService.js";
 import { UpdateContactService } from "../src/modules/contacts/services/UpdateContactService.js";
 import type { GoogleContactsProvider, GoogleDirectoryContact } from "../src/modules/google/providers/GoogleContactsProvider.js";
+import { SyncLogRepository } from "../src/modules/sync/repositories/SyncLogRepository.js";
 import { LOCAL_ONLY_TEAM_NAME } from "../src/modules/teams/constants/localOnlyTeam.js";
 import { Team } from "../src/modules/teams/entities/Team.js";
 import { TeamRepository } from "../src/modules/teams/repositories/TeamRepository.js";
 import { CreateTeamService } from "../src/modules/teams/services/CreateTeamService.js";
 import { DeleteTeamService } from "../src/modules/teams/services/DeleteTeamService.js";
+import { TransferTeamContactsService } from "../src/modules/teams/services/TransferTeamContactsService.js";
 import { AppError } from "../src/shared/errors/AppError.js";
 
 class FakeWorkspaceProvider implements GoogleContactsProvider {
@@ -105,38 +108,43 @@ class FakeWorkspaceProvider implements GoogleContactsProvider {
   }
 }
 
-describe("Contacts and Teams business rules", () => {
+describe("Contacts, Teams, Reconciliation, and Transfer rules", () => {
   let tempDir: string;
+  let dbPath: string;
   let contactRepo: ContactRepository;
   let teamRepo: TeamRepository;
+  let syncLogRepo: SyncLogRepository;
   let provider: FakeWorkspaceProvider;
 
   beforeEach(async () => {
+    process.env.WORKSPACE_SYNC_DELAY_MS = "0";
     tempDir = await mkdtemp(join(tmpdir(), "mailbox-rules-test-"));
-    contactRepo = new ContactRepository(join(tempDir, "contacts.json"));
-    teamRepo = new TeamRepository(join(tempDir, "teams.json"));
+    dbPath = join(tempDir, "mailbox.db");
+    contactRepo = new ContactRepository(dbPath);
+    teamRepo = new TeamRepository(dbPath);
+    syncLogRepo = new SyncLogRepository(dbPath);
     provider = new FakeWorkspaceProvider();
   });
 
   afterEach(async () => {
+    closeSqliteDatabase(dbPath);
     await rm(tempDir, { recursive: true, force: true });
   });
 
   it("creates contact without teamId into SEM-EQUIPE without creating a Workspace group", async () => {
     const service = new CreateContactService(contactRepo, teamRepo, provider);
     const contact = await service.execute({
-      code: "101",
+      code: "CLI-01",
       name: "Joao Silva",
       email: "joao@externo.com"
     });
 
-    assert.equal(contact.displayName, "101 - Joao Silva");
+    assert.equal(contact.displayName, "CLI-01 - Joao Silva");
     assert.equal(provider.directory.has("joao@externo.com"), true);
     assert.equal(provider.groups.size, 0);
 
     const team = await teamRepo.findById(contact.teamId!);
     assert.equal(team?.name, LOCAL_ONLY_TEAM_NAME);
-    assert.equal(team?.active, false);
   });
 
   it("rolls back directory creation even when group removal fails during rollback", async () => {
@@ -154,80 +162,119 @@ describe("Contacts and Teams business rules", () => {
     assert.equal((await contactRepo.findAll()).length, 0);
   });
 
-  it("allows deactivating a contact locally without calling Workspace and preserves teamId", async () => {
-    const team = await new CreateTeamService(teamRepo).execute({ name: "Financeiro" });
-    const contact = await contactRepo.save(
-      new Contact({ code: "201", name: "Ana", email: "ana@externo.com", teamId: team.id, active: true })
-    );
-
-    // Contact is NOT in Workspace directory, yet active-only change must succeed locally.
-    const updated = await new UpdateContactService(contactRepo, teamRepo, provider).execute(contact.id, {
-      active: false,
-      teamId: undefined
+  it("exposes divergence details on delete/update and allows forceLocal reconciliation when deleted externally", async () => {
+    const team = await new CreateTeamService(teamRepo).execute({ name: "Suporte" });
+    const created = await new CreateContactService(contactRepo, teamRepo, provider).execute({
+      code: "201",
+      name: "Ana",
+      email: "ana@externo.com",
+      teamId: team.id
     });
 
-    assert.equal(updated.active, false);
-    assert.equal(updated.teamId, team.id);
+    // Simulate external deletion in Google Admin Console
+    provider.directory.delete("ana@externo.com");
+
+    await assert.rejects(
+      () => new UpdateContactService(contactRepo, teamRepo, provider).execute(created.id, { name: "Ana Paula" }),
+      (error: unknown) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.statusCode, 409);
+        assert.equal((error.details as { code?: string })?.code, "WORKSPACE_CONTACT_NOT_FOUND");
+        return true;
+      }
+    );
+
+    await assert.rejects(
+      () => new DeleteContactService(contactRepo, teamRepo, provider, syncLogRepo).execute(created.id),
+      (error: unknown) => {
+        assert.ok(error instanceof AppError);
+        assert.equal((error.details as { canForceLocal?: boolean })?.canForceLocal, true);
+        return true;
+      }
+    );
+
+    await new DeleteContactService(contactRepo, teamRepo, provider, syncLogRepo).execute(created.id, {
+      forceLocal: true
+    });
+    assert.equal(await contactRepo.findById(created.id), undefined);
+    assert.equal(provider.groups.get("Suporte")?.has("ana@externo.com"), false);
   });
 
-  it("moves contact between groups in Workspace when team changes and rolls back on failure", async () => {
-    const teamA = await new CreateTeamService(teamRepo).execute({ name: "Vendas" });
-    const teamB = await new CreateTeamService(teamRepo).execute({ name: "Suporte" });
-    const created = await new CreateContactService(contactRepo, teamRepo, provider).execute({
+  it("checks team members before deletion and deletes ONLY the group while moving local contacts to SEM-EQUIPE", async () => {
+    const team = await new CreateTeamService(teamRepo).execute({ name: "Operacoes" });
+    const contact = await new CreateContactService(contactRepo, teamRepo, provider).execute({
       code: "301",
+      name: "Bruno",
+      email: "bruno@externo.com",
+      teamId: team.id
+    });
+
+    const deleteTeam = new DeleteTeamService(teamRepo, contactRepo, provider);
+    const check = await deleteTeam.checkDeletion(team.id);
+    assert.equal(check.hasMembers, true);
+    assert.equal(check.localContacts.length, 1);
+    assert.deepEqual(check.workspaceMembers, ["bruno@externo.com"]);
+
+    await assert.rejects(() => deleteTeam.execute(team.id), /possui membros vinculados/);
+
+    await deleteTeam.execute(team.id, { confirmWithMembers: true });
+    assert.equal(await teamRepo.findById(team.id), undefined);
+    assert.equal(provider.groups.has("Operacoes"), false);
+    // Directory contact MUST still exist!
+    assert.equal(provider.directory.has("bruno@externo.com"), true);
+
+    const movedContact = await contactRepo.findById(contact.id);
+    assert.ok(movedContact);
+    const noTeam = await teamRepo.findById(movedContact.teamId!);
+    assert.equal(noTeam?.name, LOCAL_ONLY_TEAM_NAME);
+
+    // SEM-EQUIPE cannot be deleted
+    await assert.rejects(() => deleteTeam.execute(noTeam!.id, { confirmWithMembers: true }), /SEM-EQUIPE/);
+  });
+
+  it("transfers all contacts between teams in Workspace, logs each transfer, and optionally deletes source team", async () => {
+    const teamA = await new CreateTeamService(teamRepo).execute({ name: "Vendas Antiga" });
+    const teamB = await new CreateTeamService(teamRepo).execute({ name: "Vendas Nova" });
+
+    const c1 = await new CreateContactService(contactRepo, teamRepo, provider).execute({
+      code: "401",
       name: "Carlos",
       email: "carlos@externo.com",
       teamId: teamA.id
     });
-
-    assert.equal(provider.groups.get("Vendas")?.has("carlos@externo.com"), true);
-
-    await new UpdateContactService(contactRepo, teamRepo, provider).execute(created.id, {
-      name: "Carlos Eduardo",
-      teamId: teamB.id
+    const c2 = await new CreateContactService(contactRepo, teamRepo, provider).execute({
+      code: "402",
+      name: "Daniela",
+      email: "daniela@externo.com",
+      teamId: teamA.id
     });
 
-    assert.equal(provider.groups.get("Vendas")?.has("carlos@externo.com"), false);
-    assert.equal(provider.groups.get("Suporte")?.has("carlos@externo.com"), true);
-    assert.equal(provider.directory.get("carlos@externo.com")?.displayName, "301 - Carlos Eduardo");
+    const transferService = new TransferTeamContactsService(teamRepo, contactRepo, provider, syncLogRepo);
+    const result = await transferService.execute({
+      sourceTeamId: teamA.id,
+      targetTeamId: teamB.id,
+      deleteSourceTeam: true
+    });
+
+    assert.equal(result.total, 2);
+    assert.equal(result.transferred, 2);
+    assert.equal(result.failed, 0);
+    assert.equal(result.sourceTeamDeleted, true);
+
+    assert.equal(provider.groups.has("Vendas Antiga"), false);
+    assert.equal(provider.groups.get("Vendas Nova")?.has("carlos@externo.com"), true);
+    assert.equal(provider.groups.get("Vendas Nova")?.has("daniela@externo.com"), true);
+    assert.equal((await contactRepo.findById(c1.id))?.teamId, teamB.id);
+    assert.equal((await contactRepo.findById(c2.id))?.teamId, teamB.id);
+    assert.equal(await teamRepo.findById(teamA.id), undefined);
+
+    const logs = await syncLogRepo.findAll();
+    assert.equal(logs.filter((l) => l.action === "transferContact" && l.status === "success").length, 2);
   });
 
-  it("deletes contact from Workspace first and removes locally", async () => {
-    const team = await new CreateTeamService(teamRepo).execute({ name: "TI" });
-    const created = await new CreateContactService(contactRepo, teamRepo, provider).execute({
-      code: "401",
-      name: "Lucas",
-      email: "lucas@externo.com",
-      teamId: team.id
-    });
-
-    await new DeleteContactService(contactRepo, teamRepo, provider).execute(created.id);
-    assert.equal(provider.directory.has("lucas@externo.com"), false);
-    assert.equal(provider.groups.get("TI")?.has("lucas@externo.com"), false);
-    assert.equal((await contactRepo.findAll()).length, 0);
-  });
-
-  it("allows deleting an unsynced or inactive local team, but blocks deleting teams with contacts or SEM-EQUIPE", async () => {
-    const inactiveLocalTeam = await new CreateTeamService(teamRepo).execute({ name: "Rascunho", active: false });
-    await new DeleteTeamService(teamRepo, contactRepo, provider).execute(inactiveLocalTeam.id);
-    assert.equal(await teamRepo.findById(inactiveLocalTeam.id), undefined);
-
-    const activeTeam = await new CreateTeamService(teamRepo).execute({ name: "Operacoes", active: true });
-    await new CreateContactService(contactRepo, teamRepo, provider).execute({
-      code: "501",
-      name: "Bruno",
-      email: "bruno@externo.com",
-      teamId: activeTeam.id
-    });
-
+  it("blocks creating SEM-EQUIPE manually", async () => {
     await assert.rejects(
-      () => new DeleteTeamService(teamRepo, contactRepo, provider).execute(activeTeam.id),
-      /Nao e possivel excluir uma equipe com contatos vinculados/
-    );
-
-    const noTeam = await teamRepo.save(new Team({ name: LOCAL_ONLY_TEAM_NAME, active: false }));
-    await assert.rejects(
-      () => new DeleteTeamService(teamRepo, contactRepo, provider).execute(noTeam.id),
+      () => new CreateTeamService(teamRepo).execute({ name: "SEM-EQUIPE" }),
       /SEM-EQUIPE/
     );
   });

@@ -4,13 +4,13 @@ Sistema web para gerenciar contatos, equipes, importacao CSV e sincronizacao com
 
 ## Stack
 
-- Backend: Node.js, Express, TypeScript, Zod e arquivos JSON locais
+- Backend: Node.js 22+, Express, TypeScript, Zod e SQLite local (`node:sqlite`)
 - Frontend: Astro, TypeScript e Tailwind CSS
 - Google: Google Workspace Shared Contacts e Admin SDK via conta de servico
 
 ## Requisitos
 
-- Node.js 20+
+- Node.js 22+ (suporte nativo a `node:sqlite`)
 - npm
 - Acesso ao Google Cloud e ao Admin Console do Google Workspace
 - Portas liberadas na maquina que vai hospedar o app:
@@ -318,21 +318,22 @@ http://localhost:3333/api/docs/openapi.yaml
 
 No `docs/openapi.yaml`, o servidor esta configurado como `/api`. Isso faz a documentacao usar automaticamente o mesmo host/IP/dominio pelo qual ela foi aberta, evitando atualizar IP manualmente dentro da especificacao.
 
-## Banco local
+## Banco local (SQLite)
 
-Os arquivos JSON de runtime ficam em:
+O banco de dados local fica em um unico arquivo SQLite:
 
 ```txt
-backend/src/database
+backend/src/database/mailbox.db
 ```
 
-Eles sao ignorados pelo Git para nao versionar contatos ou logs reais.
+- Ignorado pelo Git para nao versionar contatos ou logs reais.
+- Criado automaticamente na primeira execucao (com `WAL` e chaves estrangeiras ativadas).
+- Se existirem arquivos `.json` antigos na pasta `backend/src/database/`, eles sao migrados automaticamente para o SQLite na primeira inicializacao.
+- Logs de sincronizacao e importacao possuem retencao automatica de **90 dias**.
 
-A aplicacao cria os arquivos automaticamente quando necessario.
+## CSV (Importacao e Exportacao)
 
-## CSV
-
-Formato esperado:
+Formato esperado (4 colunas — identico na importacao e exportacao, aceita `,` ou `;`):
 
 ```csv
 codigo,nome,email,equipe
@@ -341,20 +342,22 @@ codigo,nome,email,equipe
 103,Carlos Santos,carlos.santos@dominio.com.br,Operações
 ```
 
-Na importacao, se qualquer linha tiver erro, a lista antiga e mantida.
+- **Migracao de versoes antigas:** caso tenha um CSV exportado anteriormente com a coluna `status`, remova essa coluna antes de importar.
+- **Previa (Diff):** antes de confirmar a importacao, a tela exibe exatamente quantos contatos serao adicionados, alterados ou removidos.
+- **Mesclar (merge):** adiciona novos e atualiza existentes (pelo e-mail), mantendo os demais contatos ja cadastrados.
+- **Substituir (replace):** substitui toda a lista local pelo CSV.
+- Na importacao, se qualquer linha tiver erro, a lista antiga e mantida.
+- A importacao atualiza apenas o banco local; depois acesse **Sincronizacao** para enviar ao Google Workspace pela fila sequencial (`WORKSPACE_SYNC_DELAY_MS`).
 
-## Equipes
+## Equipes e Transferencia
 
 Equipes agrupam contatos e sincronizam com **Grupos do Google Workspace**.
 
-**Importante**: Equipes criam **Grupos** (Groups) no Google Workspace, não labels tradicionais de contatos.
+**Importante**: Equipes criam **Grupos** (Groups) no Google Workspace, não labels tradicionais de contatos. Todos os contatos e equipes no MAILBOX são sempre ativos (desligamento = exclusão).
 
-Quando voce cria uma equipe, ela e cadastrada no JSON local. A acao **Sincronizar equipes** cria no Google Workspace o grupo correspondente (ex: `equipe-vendas@seu-dominio.com.br`). Contatos vinculados sao adicionados ao grupo automaticamente durante o CRUD de contatos.
-
-**Restrições**:
-- Não é possível deletar uma equipe que possui contatos vinculados
-- Equipes nao podem ser editadas
-- Ao excluir uma equipe, o grupo e removido primeiro do Google Workspace; falhas mantem a equipe no JSON
+- **Transferir contatos:** na tela de Equipes, você pode transferir todos os contatos de uma equipe para outra (remove do grupo antigo e adiciona no novo no Google Workspace, um por vez, com progresso em tempo real e opção de excluir a equipe antiga com confirmação dupla).
+- **Excluir equipe:** o sistema verifica membros locais e no Google Workspace, lista-os em um alerta e remove **somente o grupo** (nunca exclui os contatos/membros; contatos locais são movidos para `SEM-EQUIPE`).
+- Equipes nao podem ser editadas.
 
 ## Build
 

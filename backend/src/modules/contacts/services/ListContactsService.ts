@@ -3,7 +3,7 @@ import { ContactRepository } from "../repositories/ContactRepository.js";
 type Filters = {
   q?: string;
   teamId?: string;
-  active?: boolean;
+  sync?: "synced" | "pending";
 };
 
 export class ListContactsService {
@@ -21,9 +21,11 @@ export class ListContactsService {
         contact.email.toLowerCase().includes(search);
 
       const matchesTeam = !filters.teamId || contact.teamId === filters.teamId;
-      const matchesStatus = filters.active === undefined || contact.active === filters.active;
+      const matchesSync =
+        !filters.sync ||
+        (filters.sync === "synced" ? Boolean(contact.lastSyncedAt) : !contact.lastSyncedAt);
 
-      return matchesSearch && matchesTeam && matchesStatus;
+      return matchesSearch && matchesTeam && matchesSync;
     });
   }
 }

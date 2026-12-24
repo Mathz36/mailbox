@@ -10,6 +10,3 @@ contactRoutes.get("/:id", (request, response, next) => controller.show(request, 
 contactRoutes.post("/", (request, response, next) => controller.create(request, response).catch(next));
 contactRoutes.put("/:id", (request, response, next) => controller.update(request, response).catch(next));
 contactRoutes.delete("/:id", (request, response, next) => controller.delete(request, response).catch(next));
-contactRoutes.patch("/:id/deactivate", (request, response, next) =>
-  controller.deactivate(request, response).catch(next)
-);

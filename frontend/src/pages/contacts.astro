@@ -4,20 +4,31 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <AppLayout title="Contatos">
   <section class="panel p-4">
-    <div class="grid gap-3 lg:grid-cols-[1fr_220px_160px_auto_auto]">
+    <div class="grid gap-3 lg:grid-cols-[1fr_200px_180px_auto_auto_auto]">
       <input id="search" class="input" placeholder="Buscar por código, nome ou e-mail" />
       <select id="teamFilter" class="input">
         <option value="">Todas as equipes</option>
       </select>
-      <select id="statusFilter" class="input">
-        <option value="">Todos os status</option>
-        <option value="true">Ativos</option>
-        <option value="false">Inativos</option>
+      <select id="syncFilter" class="input">
+        <option value="">Toda sincronização</option>
+        <option value="synced">Sincronizados</option>
+        <option value="pending">Pendentes</option>
       </select>
-      <button id="newContact" class="btn-primary">Adicionar</button>
+      <button id="clearFilters" type="button" class="btn-secondary hidden">Limpar</button>
+      <button id="newContact" type="button" class="btn-primary">Adicionar</button>
       <button id="exportContacts" type="button" class="btn-secondary">Exportar CSV</button>
     </div>
-    <p id="pageFeedback" class="mt-3 hidden rounded-md px-3 py-2 text-sm"></p>
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span id="contactsSummary">Carregando contatos...</span>
+      <label class="flex items-center gap-2">
+        <span>Por página</span>
+        <select id="pageSize" class="rounded border border-brand-200 bg-white px-2 py-1 text-xs text-brand-900">
+          <option value="10">10</option>
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+        </select>
+      </label>
+    </div>
   </section>
 
   <section class="panel mt-6 overflow-hidden">
@@ -25,31 +36,44 @@ import AppLayout from "../layouts/AppLayout.astro";
       <table class="min-w-full">
         <thead class="bg-slate-50">
           <tr>
-            <th class="th">Código</th>
-            <th class="th">Nome exibido</th>
-            <th class="th">E-mail</th>
-            <th class="th">Equipe</th>
-            <th class="th">Status</th>
+            <th class="th"><button type="button" data-sort="code" class="inline-flex items-center gap-1 hover:text-brand-900">Código <span data-sort-icon="code"></span></button></th>
+            <th class="th"><button type="button" data-sort="displayName" class="inline-flex items-center gap-1 hover:text-brand-900">Nome exibido <span data-sort-icon="displayName"></span></button></th>
+            <th class="th"><button type="button" data-sort="email" class="inline-flex items-center gap-1 hover:text-brand-900">E-mail <span data-sort-icon="email"></span></button></th>
+            <th class="th"><button type="button" data-sort="team" class="inline-flex items-center gap-1 hover:text-brand-900">Equipe <span data-sort-icon="team"></span></button></th>
+            <th class="th"><button type="button" data-sort="sync" class="inline-flex items-center gap-1 hover:text-brand-900">Sincronização <span data-sort-icon="sync"></span></button></th>
             <th class="th">Ações</th>
           </tr>
         </thead>
         <tbody id="contactsTable"></tbody>
       </table>
     </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-brand-100 px-4 py-3">
+      <button id="prevPage" type="button" class="btn-secondary">Anterior</button>
+      <span id="pageInfo" class="text-sm text-slate-600"></span>
+      <button id="nextPage" type="button" class="btn-secondary">Próxima</button>
+    </div>
   </section>
 
-  <dialog id="contactDialog" class="w-full max-w-xl rounded-lg p-0 shadow-xl backdrop:bg-slate-950/40">
+  <dialog id="contactDialog" class="w-full max-w-xl rounded-xl border border-brand-100 p-0 shadow-2xl">
     <form id="contactForm" class="space-y-4 p-6">
       <div>
-        <h2 id="dialogTitle" class="text-lg font-semibold">Novo contato</h2>
+        <h2 id="dialogTitle" class="text-lg font-bold text-brand-900">Novo contato</h2>
         <p id="formError" class="mt-2 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
       </div>
       <input type="hidden" id="contactId" />
       <div class="grid gap-4 sm:grid-cols-2">
-        <label class="space-y-1">
-          <span class="label">Código</span>
+        <div class="space-y-1">
+          <div class="flex items-center gap-1.5">
+            <label for="code" class="label">Código</label>
+            <span class="group relative inline-flex" tabindex="0">
+              <span class="help-tip" aria-label="Ajuda sobre o campo código">?</span>
+              <span class="help-tip-box">
+                Identificador livre do seu sistema (pode ser número, palavra, sigla ou hash, ex: 101, CLI-04, ABC). No Google Workspace o contato será exibido como <strong>CÓDIGO - Nome</strong>.
+              </span>
+            </span>
+          </div>
           <input id="code" class="input" required />
-        </label>
+        </div>
         <label class="space-y-1">
           <span class="label">Nome</span>
           <input id="name" class="input" required />
@@ -59,31 +83,30 @@ import AppLayout from "../layouts/AppLayout.astro";
         <span class="label">E-mail</span>
         <input id="email" class="input" type="email" required />
       </label>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="space-y-1">
-          <span class="label">Equipe</span>
-          <select id="teamId" class="input">
-            <option value="">SEM-EQUIPE</option>
-          </select>
-        </label>
-        <label class="space-y-1">
-          <span class="label">Status</span>
-          <select id="active" class="input">
-            <option value="true">Ativo</option>
-            <option value="false">Inativo</option>
-          </select>
-        </label>
-      </div>
-      <div class="flex justify-end gap-2">
+      <label class="block space-y-1">
+        <span class="label">Equipe</span>
+        <select id="teamId" class="input">
+          <option value="">SEM-EQUIPE</option>
+        </select>
+      </label>
+      <div class="flex justify-end gap-2 pt-2">
         <button type="button" id="cancelContact" class="btn-secondary">Cancelar</button>
-        <button class="btn-primary">Salvar</button>
+        <button id="saveContactBtn" class="btn-primary">Salvar</button>
       </div>
     </form>
   </dialog>
 </AppLayout>
 
 <script>
-  import { api, debounce, escapeHtml, getApiUrl, waitForAuth } from "../lib/api";
+  import { ApiError, api, debounce, escapeHtml, formatDate, getApiUrl, waitForAuth } from "../lib/api";
+  import {
+    choiceModal,
+    confirmModal,
+    enableBackdropClose,
+    setButtonLoading,
+    skeletonRows,
+    toast
+  } from "../lib/ui";
 
   type Contact = {
     id: string;
@@ -92,7 +115,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     displayName: string;
     email: string;
     teamId?: string;
-    active: boolean;
+    lastSyncedAt?: string;
   };
 
   type Team = {
@@ -100,25 +123,39 @@ import AppLayout from "../layouts/AppLayout.astro";
     name: string;
   };
 
+  type SortKey = "code" | "displayName" | "email" | "team" | "sync";
+
   let contacts: Contact[] = [];
   let teams: Team[] = [];
   let contactsRequestId = 0;
+  let currentPage = 1;
+  let pageSize = 20;
+  let sortKey: SortKey = "code";
+  let sortDir: "asc" | "desc" = "asc";
 
   const table = document.querySelector<HTMLTableSectionElement>("#contactsTable")!;
   const dialog = document.querySelector<HTMLDialogElement>("#contactDialog")!;
   const form = document.querySelector<HTMLFormElement>("#contactForm")!;
   const formError = document.querySelector<HTMLParagraphElement>("#formError")!;
-  const pageFeedback = document.querySelector<HTMLParagraphElement>("#pageFeedback")!;
   const searchInput = document.querySelector<HTMLInputElement>("#search")!;
   const teamFilter = document.querySelector<HTMLSelectElement>("#teamFilter")!;
-  const statusFilter = document.querySelector<HTMLSelectElement>("#statusFilter")!;
+  const syncFilter = document.querySelector<HTMLSelectElement>("#syncFilter")!;
+  const clearFiltersBtn = document.querySelector<HTMLButtonElement>("#clearFilters")!;
+  const exportBtn = document.querySelector<HTMLButtonElement>("#exportContacts")!;
+  const saveBtn = document.querySelector<HTMLButtonElement>("#saveContactBtn")!;
+  const pageSizeSelect = document.querySelector<HTMLSelectElement>("#pageSize")!;
+  const prevPageBtn = document.querySelector<HTMLButtonElement>("#prevPage")!;
+  const nextPageBtn = document.querySelector<HTMLButtonElement>("#nextPage")!;
+  const pageInfo = document.querySelector<HTMLSpanElement>("#pageInfo")!;
+  const summaryEl = document.querySelector<HTMLSpanElement>("#contactsSummary")!;
   const dialogTitle = document.querySelector<HTMLHeadingElement>("#dialogTitle")!;
   const contactIdInput = document.querySelector<HTMLInputElement>("#contactId")!;
   const codeInput = document.querySelector<HTMLInputElement>("#code")!;
   const nameInput = document.querySelector<HTMLInputElement>("#name")!;
   const emailInput = document.querySelector<HTMLInputElement>("#email")!;
   const teamIdSelect = document.querySelector<HTMLSelectElement>("#teamId")!;
-  const activeSelect = document.querySelector<HTMLSelectElement>("#active")!;
+
+  enableBackdropClose(dialog);
 
   const teamName = (id?: string) => teams.find((team) => team.id === id)?.name ?? "-";
 
@@ -127,9 +164,9 @@ import AppLayout from "../layouts/AppLayout.astro";
     formError.classList.remove("hidden");
   }
 
-  function showPageFeedback(message: string, ok = true) {
-    pageFeedback.textContent = message;
-    pageFeedback.className = `mt-3 rounded-md px-3 py-2 text-sm ${ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`;
+  function updateClearFiltersVisibility() {
+    const hasFilter = Boolean(searchInput.value || teamFilter.value || syncFilter.value);
+    clearFiltersBtn.classList.toggle("hidden", !hasFilter);
   }
 
   function fillTeamSelects() {
@@ -138,45 +175,102 @@ import AppLayout from "../layouts/AppLayout.astro";
     const options = orderedTeams
       .map((team) => `<option value="${escapeHtml(team.id)}">${escapeHtml(team.name)}</option>`)
       .join("");
+    const currentFilterValue = teamFilter.value;
     teamFilter.innerHTML = `<option value="">Todas as equipes</option>${options}`;
+    teamFilter.value = currentFilterValue;
     teamIdSelect.innerHTML = noTeam ? options : `<option value="">SEM-EQUIPE</option>${options}`;
   }
 
+  function getSortedContacts(): Contact[] {
+    const sorted = [...contacts].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case "code":
+          cmp = a.code.localeCompare(b.code, "pt-BR", { numeric: true });
+          break;
+        case "displayName":
+          cmp = a.displayName.localeCompare(b.displayName, "pt-BR");
+          break;
+        case "email":
+          cmp = a.email.localeCompare(b.email, "pt-BR");
+          break;
+        case "team":
+          cmp = teamName(a.teamId).localeCompare(teamName(b.teamId), "pt-BR");
+          break;
+        case "sync":
+          cmp = (a.lastSyncedAt ?? "").localeCompare(b.lastSyncedAt ?? "");
+          break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return sorted;
+  }
+
+  function renderSortIcons() {
+    document.querySelectorAll<HTMLSpanElement>("[data-sort-icon]").forEach((el) => {
+      el.textContent = el.dataset.sortIcon === sortKey ? (sortDir === "asc" ? "▲" : "▼") : "";
+    });
+  }
+
   function render() {
+    renderSortIcons();
+    const sorted = getSortedContacts();
+    const total = sorted.length;
+    const totalPages = Math.max(Math.ceil(total / pageSize), 1);
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    const start = (currentPage - 1) * pageSize;
+    const pageItems = sorted.slice(start, start + pageSize);
+
+    summaryEl.textContent =
+      total === 0
+        ? "Nenhum contato encontrado"
+        : `Exibindo ${start + 1}–${Math.min(start + pageSize, total)} de ${total} contato(s)`;
+    pageInfo.textContent = `Página ${currentPage} de ${totalPages}`;
+    prevPageBtn.disabled = currentPage <= 1;
+    nextPageBtn.disabled = currentPage >= totalPages;
+
     table.innerHTML =
-      contacts
+      pageItems
         .map(
           (contact) => `
-      <tr>
+      <tr data-row="${escapeHtml(contact.id)}" class="transition-opacity">
         <td class="td font-medium">${escapeHtml(contact.code)}</td>
         <td class="td">${escapeHtml(contact.displayName)}</td>
         <td class="td">${escapeHtml(contact.email)}</td>
         <td class="td">${escapeHtml(teamName(contact.teamId))}</td>
         <td class="td">
-          <span class="rounded-full px-2 py-1 text-xs font-medium ${contact.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}">
-            ${contact.active ? "Ativo" : "Inativo"}
+          <span
+            title="${escapeHtml(contact.lastSyncedAt ? `Última sincronização: ${formatDate(contact.lastSyncedAt)}` : "Ainda não sincronizado com o Google Workspace")}"
+            class="rounded-full px-2.5 py-1 text-xs font-medium ${contact.lastSyncedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}"
+          >
+            ${contact.lastSyncedAt ? "Sincronizado" : "Pendente"}
           </span>
         </td>
         <td class="td">
           <div class="flex flex-wrap gap-2">
-            <button class="btn-secondary" data-edit="${escapeHtml(contact.id)}">Editar</button>
-            <button class="btn-secondary" data-sync="${escapeHtml(contact.id)}">Sincronizar</button>
-            <button class="btn-secondary" data-deactivate="${escapeHtml(contact.id)}">Desativar</button>
-            <button class="btn-danger" data-delete="${escapeHtml(contact.id)}">Excluir</button>
+            <button type="button" class="btn-secondary" data-edit="${escapeHtml(contact.id)}">Editar</button>
+            <button type="button" class="btn-secondary" data-sync="${escapeHtml(contact.id)}">Sincronizar</button>
+            <button type="button" class="btn-danger" data-delete="${escapeHtml(contact.id)}">Excluir</button>
           </div>
         </td>
       </tr>
     `
         )
-        .join("") || `<tr><td colspan="6" class="td text-center">Nenhum contato encontrado.</td></tr>`;
+        .join("") || `<tr><td colspan="6" class="td text-center text-slate-500">Nenhum contato encontrado.</td></tr>`;
   }
 
-  async function loadContacts() {
+  async function loadContacts(showSkeleton = false) {
+    updateClearFiltersVisibility();
     const requestId = ++contactsRequestId;
+    if (showSkeleton) {
+      table.innerHTML = skeletonRows(6, 5);
+    }
+
     const params = new URLSearchParams();
     if (searchInput.value) params.set("q", searchInput.value);
     if (teamFilter.value) params.set("teamId", teamFilter.value);
-    if (statusFilter.value) params.set("active", statusFilter.value);
+    if (syncFilter.value) params.set("sync", syncFilter.value);
 
     const data = await api<Contact[]>(`/contacts?${params.toString()}`);
     if (requestId !== contactsRequestId) return;
@@ -186,8 +280,15 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   async function load() {
     if (!(await waitForAuth())) return;
+    table.innerHTML = skeletonRows(6, 5);
     teams = await api<Team[]>("/teams");
     fillTeamSelects();
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("teamId")) teamFilter.value = urlParams.get("teamId")!;
+    if (urlParams.get("sync")) syncFilter.value = urlParams.get("sync")!;
+    if (urlParams.get("q")) searchInput.value = urlParams.get("q")!;
+
     await loadContacts();
   }
 
@@ -201,11 +302,54 @@ import AppLayout from "../layouts/AppLayout.astro";
     emailInput.value = contact?.email ?? "";
     const noTeam = teams.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
     teamIdSelect.value = contact?.teamId ?? noTeam?.id ?? "";
-    activeSelect.value = String(contact?.active ?? true);
     dialog.showModal();
   }
 
+  async function handleWorkspaceDivergence(contact: Contact, error: ApiError, context: "edit" | "delete") {
+    const code = error.details?.code;
+    if (code !== "WORKSPACE_CONTACT_NOT_FOUND" && code !== "WORKSPACE_GROUP_MEMBERSHIP_MISMATCH") {
+      return false;
+    }
+
+    if (context === "delete") {
+      const confirmed = await confirmModal({
+        title: "Divergência com o Google Workspace",
+        message: `${error.message}. Deseja remover o registro local de "${contact.displayName}" do MAILBOX mesmo assim?`,
+        confirmText: "Remover do MAILBOX",
+        variant: "danger"
+      });
+      if (!confirmed) return true;
+
+      await api(`/contacts/${contact.id}?forceLocal=true`, { method: "DELETE" });
+      toast(`Contato ${contact.displayName} removido do MAILBOX.`, "success");
+      await loadContacts();
+      return true;
+    }
+
+    dialog.close();
+    const choice = await choiceModal({
+      title: "Divergência detectada no Google Workspace",
+      message: `${error.message}. Escolha como deseja resolver para "${contact.displayName}" (${contact.email}):`,
+      actions: [
+        { id: "delete", label: "Remover do MAILBOX", variant: "danger" },
+        { id: "resync", label: "Recriar / Sincronizar no Workspace", variant: "primary" }
+      ]
+    });
+
+    if (choice === "delete") {
+      await api(`/contacts/${contact.id}?forceLocal=true`, { method: "DELETE" });
+      toast(`Contato ${contact.displayName} removido do MAILBOX.`, "success");
+      await loadContacts();
+    } else if (choice === "resync") {
+      await api(`/sync/contact/${contact.id}`, { method: "POST" });
+      toast(`Contato ${contact.displayName} sincronizado no Workspace. Agora você já pode editá-lo.`, "success");
+      await loadContacts();
+    }
+    return true;
+  }
+
   async function exportCsv() {
+    setButtonLoading(exportBtn, true, "Exportando...");
     try {
       const response = await fetch(`${getApiUrl()}/contacts/export/csv`, { credentials: "include" });
       if (!response.ok) {
@@ -223,42 +367,101 @@ import AppLayout from "../layouts/AppLayout.astro";
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
+      toast("CSV exportado com sucesso.", "success");
     } catch (error) {
-      showPageFeedback(error instanceof Error ? error.message : "Erro ao exportar CSV.", false);
+      toast(error instanceof Error ? error.message : "Erro ao exportar CSV.", "error");
+    } finally {
+      setButtonLoading(exportBtn, false);
     }
   }
 
   document.querySelector("#newContact")?.addEventListener("click", () => openForm());
-  document.querySelector("#exportContacts")?.addEventListener("click", () => {
-    exportCsv().catch(console.error);
-  });
+  exportBtn.addEventListener("click", () => void exportCsv());
   document.querySelector("#cancelContact")?.addEventListener("click", () => dialog.close());
-  searchInput.addEventListener("input", debounce(() => loadContacts().catch(console.error), 250));
-  teamFilter.addEventListener("change", () => loadContacts().catch(console.error));
-  statusFilter.addEventListener("change", () => loadContacts().catch(console.error));
+  clearFiltersBtn.addEventListener("click", () => {
+    searchInput.value = "";
+    teamFilter.value = "";
+    syncFilter.value = "";
+    currentPage = 1;
+    void loadContacts();
+  });
+
+  searchInput.addEventListener(
+    "input",
+    debounce(() => {
+      currentPage = 1;
+      void loadContacts();
+    }, 250)
+  );
+  teamFilter.addEventListener("change", () => {
+    currentPage = 1;
+    void loadContacts();
+  });
+  syncFilter.addEventListener("change", () => {
+    currentPage = 1;
+    void loadContacts();
+  });
+  pageSizeSelect.addEventListener("change", () => {
+    pageSize = Number(pageSizeSelect.value);
+    currentPage = 1;
+    render();
+  });
+  prevPageBtn.addEventListener("click", () => {
+    if (currentPage > 1) {
+      currentPage -= 1;
+      render();
+    }
+  });
+  nextPageBtn.addEventListener("click", () => {
+    currentPage += 1;
+    render();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextKey = btn.dataset.sort as SortKey;
+      if (sortKey === nextKey) {
+        sortDir = sortDir === "asc" ? "desc" : "asc";
+      } else {
+        sortKey = nextKey;
+        sortDir = "asc";
+      }
+      render();
+    });
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    formError.classList.add("hidden");
     const id = contactIdInput.value;
     const payload = {
       code: codeInput.value,
       name: nameInput.value,
       email: emailInput.value,
-      teamId: teamIdSelect.value || undefined,
-      active: activeSelect.value === "true"
+      teamId: teamIdSelect.value || undefined
     };
 
+    setButtonLoading(saveBtn, true, id ? "Salvando..." : "Criando...");
     try {
       await api(id ? `/contacts/${id}` : "/contacts", {
         method: id ? "PUT" : "POST",
         body: JSON.stringify(payload)
       });
       dialog.close();
+      toast(id ? "Contato atualizado no Workspace e no MAILBOX." : "Contato criado com sucesso.", "success");
       teams = await api<Team[]>("/teams");
       fillTeamSelects();
       await loadContacts();
     } catch (error) {
+      if (id && error instanceof ApiError) {
+        const current = contacts.find((c) => c.id === id);
+        if (current && (await handleWorkspaceDivergence(current, error, "edit"))) {
+          return;
+        }
+      }
       showFormError(error instanceof Error ? error.message : "Erro ao salvar contato.");
+    } finally {
+      setButtonLoading(saveBtn, false);
     }
   });
 
@@ -268,35 +471,60 @@ import AppLayout from "../layouts/AppLayout.astro";
 
     const editId = button.dataset.edit;
     const syncId = button.dataset.sync;
-    const deactivateId = button.dataset.deactivate;
     const deleteId = button.dataset.delete;
+    const row = button.closest("tr");
 
-    try {
-      if (editId) {
-        openForm(contacts.find((contact) => contact.id === editId) ?? null);
-        return;
-      }
-      if (syncId) {
-        button.disabled = true;
-        button.textContent = "Sincronizando...";
+    if (editId) {
+      openForm(contacts.find((contact) => contact.id === editId) ?? null);
+      return;
+    }
+
+    if (syncId) {
+      const contact = contacts.find((c) => c.id === syncId);
+      setButtonLoading(button, true, "Sincronizando...");
+      row?.classList.add("opacity-60");
+      try {
         await api(`/sync/contact/${syncId}`, { method: "POST" });
-        showPageFeedback("Contato sincronizado com o Google Workspace.");
+        toast(`Contato ${contact?.displayName ?? ""} sincronizado com o Google Workspace.`, "success");
+        await loadContacts();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Erro ao sincronizar contato.", "error");
+        setButtonLoading(button, false);
+        row?.classList.remove("opacity-60");
       }
-      if (deactivateId) {
-        await api(`/contacts/${deactivateId}/deactivate`, { method: "PATCH" });
-        showPageFeedback("Contato desativado.");
-      }
-      if (deleteId) {
-        if (!confirm("Excluir este contato?")) return;
+      return;
+    }
+
+    if (deleteId) {
+      const contact = contacts.find((c) => c.id === deleteId);
+      if (!contact) return;
+
+      const confirmed = await confirmModal({
+        title: "Excluir contato",
+        message: `Tem certeza que deseja excluir "${contact.displayName}" (${contact.email})? O contato será removido do Google Workspace, do grupo da equipe e do MAILBOX.`,
+        confirmText: "Excluir contato",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+
+      setButtonLoading(button, true, "Excluindo...");
+      row?.classList.add("opacity-50", "pointer-events-none");
+      try {
         await api(`/contacts/${deleteId}`, { method: "DELETE" });
-        showPageFeedback("Contato excluído.");
+        toast(`Contato ${contact.displayName} excluído com sucesso.`, "success");
+        await loadContacts();
+      } catch (error) {
+        row?.classList.remove("opacity-50", "pointer-events-none");
+        setButtonLoading(button, false);
+        if (error instanceof ApiError && (await handleWorkspaceDivergence(contact, error, "delete"))) {
+          return;
+        }
+        toast(error instanceof Error ? error.message : "Erro ao excluir contato.", "error");
       }
-      await loadContacts();
-    } catch (error) {
-      showPageFeedback(error instanceof Error ? error.message : "Erro ao processar ação.", false);
-      await loadContacts().catch(console.error);
     }
   });
 
-  load().catch(console.error);
+  load().catch((error) => {
+    toast(error instanceof Error ? error.message : "Erro ao carregar contatos.", "error");
+  });
 </script>

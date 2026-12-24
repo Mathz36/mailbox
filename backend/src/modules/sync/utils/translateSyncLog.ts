@@ -2,12 +2,13 @@ const actionLabels: Record<string, string> = {
   syncContact: "Sincronizar contato",
   updateContact: "Atualizar contato",
   deleteContact: "Excluir contato",
+  transferContact: "Transferir contato",
   syncTeamGroup: "Sincronizar grupo",
   deleteTeamGroup: "Excluir grupo",
   addContactToGroup: "Adicionar ao grupo",
   removeContactFromGroup: "Remover do grupo",
   importDirectoryContacts: "Importar diretório",
-  // Compatibilidade com logs antigos ja gravados em sync-logs.json
+  // Compatibilidade com logs antigos
   syncTeamLabel: "Sincronizar grupo",
   deleteTeamLabel: "Excluir grupo",
   addContactToLabel: "Adicionar ao grupo",

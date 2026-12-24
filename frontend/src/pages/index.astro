@@ -4,36 +4,50 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <AppLayout title="Painel">
   <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-    <div class="panel p-5">
+    <a href="/contacts" class="panel block p-5 transition hover:border-brand-300 hover:shadow-md">
       <p class="text-sm text-slate-500">Total de contatos</p>
-      <strong id="totalContacts" class="mt-2 block text-3xl">0</strong>
-    </div>
-    <div class="panel p-5">
-      <p class="text-sm text-slate-500">Ativos</p>
-      <strong id="activeContacts" class="mt-2 block text-3xl text-emerald-700">0</strong>
-    </div>
-    <div class="panel p-5">
-      <p class="text-sm text-slate-500">Inativos</p>
-      <strong id="inactiveContacts" class="mt-2 block text-3xl text-slate-500">0</strong>
-    </div>
-    <div class="panel p-5">
+      <strong id="totalContacts" class="mt-2 block text-3xl text-brand-900">—</strong>
+    </a>
+    <a id="noTeamCard" href="/contacts" class="panel block p-5 transition hover:border-brand-300 hover:shadow-md">
+      <p class="text-sm text-slate-500">Contatos em SEM-EQUIPE</p>
+      <strong id="noTeamContacts" class="mt-2 block text-3xl text-amber-700">—</strong>
+    </a>
+    <a href="/contacts?sync=pending" class="panel block p-5 transition hover:border-brand-300 hover:shadow-md">
+      <p class="text-sm text-slate-500">Pendentes de sync</p>
+      <strong id="pendingContacts" class="mt-2 block text-3xl text-brand-600">—</strong>
+    </a>
+    <a href="/teams" class="panel block p-5 transition hover:border-brand-300 hover:shadow-md">
       <p class="text-sm text-slate-500">Equipes</p>
-      <strong id="totalTeams" class="mt-2 block text-3xl">0</strong>
-    </div>
-    <div class="panel p-5">
+      <strong id="totalTeams" class="mt-2 block text-3xl text-brand-900">—</strong>
+    </a>
+    <a href="/sync" class="panel block p-5 transition hover:border-brand-300 hover:shadow-md">
       <p class="text-sm text-slate-500">Última sincronização</p>
-      <strong id="lastSync" class="mt-2 block text-sm">Nenhuma</strong>
-    </div>
+      <strong id="lastSync" class="mt-2 block text-sm text-brand-900">Carregando...</strong>
+    </a>
   </section>
 
   <section class="mt-6 grid gap-6 xl:grid-cols-2">
     <div class="panel p-5">
-      <h2 class="font-semibold">Contatos recentes</h2>
-      <div id="recentContacts" class="mt-4 space-y-3"></div>
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold">Contatos recentes</h2>
+        <a href="/contacts" class="text-xs font-semibold text-brand-600 hover:underline">Ver todos</a>
+      </div>
+      <div id="recentContacts" class="mt-4 space-y-3">
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+      </div>
     </div>
     <div class="panel p-5">
-      <h2 class="font-semibold">Logs de sincronização</h2>
-      <div id="recentLogs" class="mt-4 space-y-3"></div>
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold">Logs de sincronização</h2>
+        <a href="/sync" class="text-xs font-semibold text-brand-600 hover:underline">Ver todos</a>
+      </div>
+      <div id="recentLogs" class="mt-4 space-y-3">
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+        <div class="h-14 animate-pulse rounded-md bg-slate-100"></div>
+      </div>
     </div>
   </section>
 </AppLayout>
@@ -44,15 +58,20 @@ import AppLayout from "../layouts/AppLayout.astro";
   type ContactItem = {
     displayName?: string;
     email?: string;
-    active?: boolean;
+    teamId?: string;
+    lastSyncedAt?: string;
+    createdAt?: string;
+    updatedAt?: string;
   };
 
   type TeamItem = {
     id: string;
+    name: string;
   };
 
   type SyncLogItem = {
     message?: string;
+    status?: string;
     createdAt?: string;
   };
 
@@ -73,8 +92,15 @@ import AppLayout from "../layouts/AppLayout.astro";
     const teamsList = Array.isArray(teams) ? teams : [];
     const logs = Array.isArray(syncLogsResponse) ? syncLogsResponse : (syncLogsResponse?.items ?? []);
 
-    const activeCount = contactsList.filter((contact) => contact?.active).length;
-    const inactiveCount = contactsList.filter((contact) => !contact?.active).length;
+    const noTeam = teamsList.find((team) => team.name.toUpperCase() === "SEM-EQUIPE");
+    const noTeamCount = noTeam
+      ? contactsList.filter((contact) => !contact.teamId || contact.teamId === noTeam.id).length
+      : contactsList.filter((contact) => !contact.teamId).length;
+    const pendingCount = contactsList.filter((contact) => !contact.lastSyncedAt).length;
+
+    if (noTeam) {
+      document.querySelector("#noTeamCard")?.setAttribute("href", `/contacts?teamId=${encodeURIComponent(noTeam.id)}`);
+    }
 
     const setTextContent = (selector: string, value: string) => {
       const el = document.querySelector(selector);
@@ -87,26 +113,44 @@ import AppLayout from "../layouts/AppLayout.astro";
     };
 
     setTextContent("#totalContacts", String(contactsList.length));
-    setTextContent("#activeContacts", String(activeCount));
-    setTextContent("#inactiveContacts", String(inactiveCount));
+    setTextContent("#noTeamContacts", String(noTeamCount));
+    setTextContent("#pendingContacts", String(pendingCount));
     setTextContent("#totalTeams", String(teamsList.length));
     setTextContent("#lastSync", formatDate(logs[0]?.createdAt));
 
+    const recentContacts = [...contactsList]
+      .sort((a, b) => (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? ""))
+      .slice(0, 5);
+
     const recentContactsHTML =
-      contactsList.slice(0, 5).map((contact) => `
-        <div class="rounded-md border border-slate-100 p-3">
-          <p class="font-medium">${escapeHtml(contact.displayName || "Sem nome")}</p>
-          <p class="text-sm text-slate-500">${escapeHtml(contact.email || "Sem e-mail")}</p>
+      recentContacts
+        .map(
+          (contact) => `
+        <div class="flex items-center justify-between gap-3 rounded-md border border-slate-100 p-3">
+          <div class="min-w-0">
+            <p class="truncate font-medium">${escapeHtml(contact.displayName || "Sem nome")}</p>
+            <p class="truncate text-sm text-slate-500">${escapeHtml(contact.email || "Sem e-mail")}</p>
+          </div>
+          <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${contact.lastSyncedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}">
+            ${contact.lastSyncedAt ? "Sincronizado" : "Pendente"}
+          </span>
         </div>
-      `).join("") || `<p class="text-sm text-slate-500">Nenhum contato cadastrado.</p>`;
+      `
+        )
+        .join("") || `<p class="text-sm text-slate-500">Nenhum contato cadastrado.</p>`;
 
     const recentLogsHTML =
-      logs.slice(0, 5).map((log) => `
+      logs
+        .slice(0, 5)
+        .map(
+          (log) => `
         <div class="rounded-md border border-slate-100 p-3">
-          <p class="font-medium">${escapeHtml(log.message || "Sincronização")}</p>
+          <p class="font-medium ${log.status === "error" ? "text-red-700" : ""}">${escapeHtml(log.message || "Sincronização")}</p>
           <p class="text-sm text-slate-500">${escapeHtml(formatDate(log.createdAt))}</p>
         </div>
-      `).join("") || `<p class="text-sm text-slate-500">Nenhuma sincronização registrada.</p>`;
+      `
+        )
+        .join("") || `<p class="text-sm text-slate-500">Nenhuma sincronização registrada.</p>`;
 
     setInnerHTML("#recentContacts", recentContactsHTML);
     setInnerHTML("#recentLogs", recentLogsHTML);

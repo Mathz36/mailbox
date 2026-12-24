@@ -12,7 +12,6 @@ type CreateContactInput = {
   name: string;
   email: string;
   teamId?: string;
-  active?: boolean;
 };
 
 export class CreateContactService {

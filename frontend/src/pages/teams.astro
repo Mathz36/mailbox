@@ -4,15 +4,13 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <AppLayout title="Equipes">
   <section class="panel p-4">
-    <form id="teamForm" class="grid gap-3 sm:grid-cols-[1fr_160px_auto]">
-      <input id="teamName" class="input" placeholder="Nome da equipe" required />
-      <select id="teamActive" class="input">
-        <option value="true">Ativa</option>
-        <option value="false">Inativa</option>
-      </select>
-      <button class="btn-primary">Salvar equipe</button>
+    <form id="teamForm" class="grid gap-3 sm:grid-cols-[1fr_auto]">
+      <input id="teamName" class="input" placeholder="Nome da nova equipe (ex: Comercial)" required />
+      <button id="saveTeamBtn" class="btn-primary">Salvar equipe</button>
     </form>
-    <p id="teamError" class="mt-3 hidden rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+    <p class="mt-2 text-xs text-slate-500">
+      Equipes representam grupos no Google Workspace. Para mover todos os contatos de uma equipe para outra, use <strong>Transferir contatos</strong>.
+    </p>
   </section>
 
   <section class="panel mt-6 overflow-hidden">
@@ -22,7 +20,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <tr>
             <th class="th">Nome</th>
             <th class="th">Slug</th>
-            <th class="th">Status</th>
+            <th class="th">Workspace</th>
             <th class="th">Contatos</th>
             <th class="th">Ações</th>
           </tr>
@@ -31,93 +29,298 @@ import AppLayout from "../layouts/AppLayout.astro";
       </table>
     </div>
   </section>
+
+  <dialog id="transferDialog" class="w-full max-w-lg rounded-xl border border-brand-100 p-0 shadow-2xl">
+    <form id="transferForm" class="space-y-4 p-6">
+      <div>
+        <h2 class="text-lg font-bold text-brand-900">Transferir contatos entre equipes</h2>
+        <p id="transferDescription" class="mt-1 text-sm text-slate-600"></p>
+      </div>
+      <input type="hidden" id="sourceTeamId" />
+      <label class="block space-y-1">
+        <span class="label">Equipe de destino</span>
+        <select id="targetTeamId" class="input" required></select>
+      </label>
+
+      <div id="deleteSourceWrapper" class="rounded-md border border-amber-200 bg-amber-50 p-3">
+        <label class="flex items-start gap-2.5 text-sm text-amber-950">
+          <input id="deleteSourceTeam" type="checkbox" class="mt-1 h-4 w-4 rounded border-amber-300 text-red-600" />
+          <span>
+            <strong>Excluir a equipe de origem automaticamente após concluir a transferência</strong>
+            <span class="mt-0.5 block text-xs text-amber-800">
+              Remove somente o grupo da equipe antiga no Google Workspace e no MAILBOX caso todos os contatos sejam transferidos sem erro.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="cancelTransfer" class="btn-secondary">Cancelar</button>
+        <button id="startTransferBtn" class="btn-primary">Iniciar transferência</button>
+      </div>
+    </form>
+  </dialog>
 </AppLayout>
 
 <script>
   import { api, escapeHtml, waitForAuth } from "../lib/api";
+  import {
+    confirmModal,
+    enableBackdropClose,
+    runJobProgressModal,
+    setButtonLoading,
+    skeletonRows,
+    toast,
+    type SyncJobSnapshot
+  } from "../lib/ui";
 
   type Team = {
     id: string;
     name: string;
     slug: string;
-    active: boolean;
-    contactsCount?: number;
+    googleGroupName?: string;
+    contactsCount: number;
+  };
+
+  type DeletionCheck = {
+    team: { id: string; name: string; slug: string };
+    groupExistsInWorkspace: boolean;
+    localContacts: Array<{ displayName: string; email: string }>;
+    workspaceMembers: string[];
+    hasMembers: boolean;
   };
 
   let teams: Team[] = [];
   const table = document.querySelector<HTMLTableSectionElement>("#teamsTable")!;
   const form = document.querySelector<HTMLFormElement>("#teamForm")!;
   const teamNameInput = document.querySelector<HTMLInputElement>("#teamName")!;
-  const teamActiveSelect = document.querySelector<HTMLSelectElement>("#teamActive")!;
-  const errorBox = document.querySelector<HTMLParagraphElement>("#teamError")!;
+  const saveTeamBtn = document.querySelector<HTMLButtonElement>("#saveTeamBtn")!;
+  const transferDialog = document.querySelector<HTMLDialogElement>("#transferDialog")!;
+  const transferForm = document.querySelector<HTMLFormElement>("#transferForm")!;
+  const transferDescription = document.querySelector<HTMLParagraphElement>("#transferDescription")!;
+  const sourceTeamIdInput = document.querySelector<HTMLInputElement>("#sourceTeamId")!;
+  const targetTeamSelect = document.querySelector<HTMLSelectElement>("#targetTeamId")!;
+  const deleteSourceWrapper = document.querySelector<HTMLDivElement>("#deleteSourceWrapper")!;
+  const deleteSourceCheckbox = document.querySelector<HTMLInputElement>("#deleteSourceTeam")!;
+  const startTransferBtn = document.querySelector<HTMLButtonElement>("#startTransferBtn")!;
+
+  enableBackdropClose(transferDialog);
 
   function render() {
     table.innerHTML =
       teams
-        .map(
-          (team) => `
-      <tr>
+        .map((team) => {
+          const isLocalOnly = team.name.toUpperCase() === "SEM-EQUIPE";
+          const syncBadge = isLocalOnly
+            ? `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Somente local</span>`
+            : team.googleGroupName
+              ? `<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">Sincronizado</span>`
+              : `<span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">Aguardando sync</span>`;
+
+          const canTransfer = team.contactsCount > 0 && teams.length > 1;
+          return `
+      <tr data-row="${escapeHtml(team.id)}" class="transition-opacity">
         <td class="td font-medium">${escapeHtml(team.name)}</td>
-        <td class="td">${escapeHtml(team.slug)}</td>
-        <td class="td">${team.name.toUpperCase() === "SEM-EQUIPE" ? "Somente local" : team.active ? "Ativa" : "Inativa"}</td>
-        <td class="td">${escapeHtml(team.contactsCount ?? 0)}</td>
+        <td class="td text-slate-600">${escapeHtml(team.slug)}</td>
+        <td class="td">${syncBadge}</td>
+        <td class="td font-semibold">${escapeHtml(team.contactsCount ?? 0)}</td>
         <td class="td">
-          <div class="flex gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             ${
-              team.name.toUpperCase() === "SEM-EQUIPE"
-                ? `<span class="text-sm text-slate-500">Gerenciada automaticamente</span>`
-                : `<button class="btn-danger" data-delete="${escapeHtml(team.id)}">Excluir</button>`
+              canTransfer
+                ? `<button type="button" class="btn-secondary" data-transfer="${escapeHtml(team.id)}">Transferir contatos</button>`
+                : ""
+            }
+            ${
+              isLocalOnly
+                ? `<span class="text-xs text-slate-500">Gerenciada automaticamente</span>`
+                : `<button type="button" class="btn-danger" data-delete="${escapeHtml(team.id)}">Excluir</button>`
             }
           </div>
         </td>
       </tr>
-    `
-        )
-        .join("") || `<tr><td colspan="5" class="td text-center">Nenhuma equipe cadastrada.</td></tr>`;
+    `;
+        })
+        .join("") || `<tr><td colspan="5" class="td text-center text-slate-500">Nenhuma equipe cadastrada.</td></tr>`;
   }
 
-  async function load() {
+  async function load(showSkeleton = false) {
     if (!(await waitForAuth())) return;
+    if (showSkeleton) table.innerHTML = skeletonRows(5, 4);
     teams = await api<Team[]>("/teams");
     render();
   }
 
+  function openTransferModal(sourceTeam: Team) {
+    const targetOptions = teams.filter((team) => team.id !== sourceTeam.id);
+    if (targetOptions.length === 0) {
+      toast("Cadastre outra equipe antes de transferir contatos.", "warning");
+      return;
+    }
+
+    sourceTeamIdInput.value = sourceTeam.id;
+    transferDescription.textContent = `Todos os ${sourceTeam.contactsCount} contato(s) da equipe "${sourceTeam.name}" serão removidos do grupo atual e adicionados ao grupo da equipe escolhida no Google Workspace, um por vez.`;
+    targetTeamSelect.innerHTML = targetOptions
+      .map((team) => `<option value="${escapeHtml(team.id)}">${escapeHtml(team.name)} (${team.contactsCount} contato(s))</option>`)
+      .join("");
+
+    const isLocalOnly = sourceTeam.name.toUpperCase() === "SEM-EQUIPE";
+    deleteSourceCheckbox.checked = false;
+    deleteSourceWrapper.classList.toggle("hidden", isLocalOnly);
+    transferDialog.showModal();
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    errorBox.classList.add("hidden");
-    const payload = {
-      name: teamNameInput.value,
-      active: teamActiveSelect.value === "true"
-    };
-
+    setButtonLoading(saveTeamBtn, true, "Salvando...");
     try {
       await api("/teams", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ name: teamNameInput.value })
       });
       form.reset();
+      toast("Equipe criada localmente. Sincronize os grupos quando desejar criá-la no Google Workspace.", "success");
       await load();
     } catch (error) {
-      errorBox.textContent = error instanceof Error ? error.message : "Erro ao salvar equipe.";
-      errorBox.classList.remove("hidden");
+      toast(error instanceof Error ? error.message : "Erro ao salvar equipe.", "error");
+    } finally {
+      setButtonLoading(saveTeamBtn, false);
+    }
+  });
+
+  document.querySelector("#cancelTransfer")?.addEventListener("click", () => transferDialog.close());
+
+  transferForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const sourceTeam = teams.find((team) => team.id === sourceTeamIdInput.value);
+    const targetTeam = teams.find((team) => team.id === targetTeamSelect.value);
+    if (!sourceTeam || !targetTeam) return;
+
+    const deleteSourceTeam = deleteSourceCheckbox.checked;
+
+    if (deleteSourceTeam) {
+      transferDialog.close();
+      const confirmedDelete = await confirmModal({
+        title: "Atenção: exclusão automática da equipe ativada",
+        message: `Você marcou a opção para EXCLUIR a equipe "${sourceTeam.name}" (e o grupo correspondente no Google Workspace) assim que todos os ${sourceTeam.contactsCount} contato(s) forem transferidos para "${targetTeam.name}". Deseja realmente prosseguir?`,
+        detailsHtml: `<p class="rounded-md bg-amber-50 p-3 text-xs text-amber-900">Os contatos <strong>não</strong> serão excluídos — apenas o grupo da equipe antiga será removido após a transferência concluir sem erros.</p>`,
+        confirmText: "Sim, transferir e excluir equipe",
+        variant: "danger"
+      });
+      if (!confirmedDelete) {
+        transferDialog.showModal();
+        return;
+      }
+    } else {
+      transferDialog.close();
+    }
+
+    setButtonLoading(startTransferBtn, true, "Iniciando...");
+    try {
+      const job = await api<SyncJobSnapshot>(`/teams/${sourceTeam.id}/transfer`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetTeamId: targetTeam.id,
+          deleteSourceTeam
+        })
+      });
+      setButtonLoading(startTransferBtn, false);
+
+      const finished = await runJobProgressModal(job);
+      if (finished.status === "completed" && finished.failed === 0) {
+        toast(
+          deleteSourceTeam
+            ? `Transferência concluída e equipe "${sourceTeam.name}" excluída.`
+            : `Todos os contatos de "${sourceTeam.name}" foram transferidos para "${targetTeam.name}".`,
+          "success"
+        );
+      } else {
+        toast("Transferência finalizada com avisos/falhas. Verifique os logs de sincronização.", "warning");
+      }
+      await load();
+    } catch (error) {
+      setButtonLoading(startTransferBtn, false);
+      toast(error instanceof Error ? error.message : "Erro ao iniciar transferência.", "error");
     }
   });
 
   table.addEventListener("click", async (event) => {
     const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
     if (!button) return;
-    const deleteId = button.dataset.delete;
 
-    try {
-      if (deleteId && confirm("Excluir esta equipe?")) {
-        await api(`/teams/${deleteId}`, { method: "DELETE" });
+    const transferId = button.dataset.transfer;
+    const deleteId = button.dataset.delete;
+    const row = button.closest("tr");
+
+    if (transferId) {
+      const team = teams.find((t) => t.id === transferId);
+      if (team) openTransferModal(team);
+      return;
+    }
+
+    if (deleteId) {
+      const team = teams.find((t) => t.id === deleteId);
+      if (!team) return;
+
+      setButtonLoading(button, true, "Verificando...");
+      try {
+        const check = await api<DeletionCheck>(`/teams/${deleteId}/deletion-check`);
+        setButtonLoading(button, false);
+
+        const sections: string[] = [];
+        if (check.localContacts.length > 0) {
+          sections.push(`
+            <div class="rounded-md border border-amber-200 bg-amber-50 p-3">
+              <p class="text-xs font-bold text-amber-900">Contatos vinculados no MAILBOX (${check.localContacts.length}):</p>
+              <ul class="mt-1.5 max-h-28 space-y-1 overflow-y-auto text-xs text-amber-900">
+                ${check.localContacts.map((c) => `<li>• ${escapeHtml(c.displayName)} (${escapeHtml(c.email)})</li>`).join("")}
+              </ul>
+            </div>
+          `);
+        }
+
+        if (check.workspaceMembers.length > 0) {
+          sections.push(`
+            <div class="rounded-md border border-brand-200 bg-brand-50 p-3">
+              <p class="text-xs font-bold text-brand-900">Membros atuais no grupo do Google Workspace (${check.workspaceMembers.length}):</p>
+              <ul class="mt-1.5 max-h-28 space-y-1 overflow-y-auto text-xs text-brand-900">
+                ${check.workspaceMembers.map((email) => `<li>• ${escapeHtml(email)}</li>`).join("")}
+              </ul>
+            </div>
+          `);
+        }
+
+        sections.push(`
+          <p class="rounded-md bg-slate-100 p-3 text-xs text-slate-700">
+            <strong>Importante:</strong> esta ação exclui <strong>SOMENTE o grupo</strong>${check.groupExistsInWorkspace ? " no Google Workspace e no MAILBOX" : " localmente"}. Os contatos/membros <strong>NÃO serão excluídos</strong> (contatos locais serão movidos automaticamente para <strong>SEM-EQUIPE</strong>).
+          </p>
+        `);
+
+        const confirmed = await confirmModal({
+          title: check.hasMembers ? `Atenção: "${team.name}" possui membros` : `Excluir equipe "${team.name}"`,
+          message: check.hasMembers
+            ? `Foram encontrados membros vinculados à equipe "${team.name}". Deseja prosseguir com a exclusão somente do grupo?`
+            : `Deseja excluir a equipe "${team.name}"${check.groupExistsInWorkspace ? " e o grupo correspondente no Google Workspace" : ""}?`,
+          detailsHtml: `<div class="space-y-2.5">${sections.join("")}</div>`,
+          confirmText: "Excluir somente o grupo",
+          variant: "danger"
+        });
+        if (!confirmed) return;
+
+        setButtonLoading(button, true, "Excluindo...");
+        row?.classList.add("opacity-50", "pointer-events-none");
+        await api(`/teams/${deleteId}?confirmWithMembers=true`, { method: "DELETE" });
+        toast(`Grupo da equipe "${team.name}" excluído com sucesso.`, "success");
         await load();
+      } catch (error) {
+        row?.classList.remove("opacity-50", "pointer-events-none");
+        setButtonLoading(button, false);
+        toast(error instanceof Error ? error.message : "Erro ao excluir equipe.", "error");
       }
-    } catch (error) {
-      errorBox.textContent = error instanceof Error ? error.message : "Erro ao excluir equipe.";
-      errorBox.classList.remove("hidden");
     }
   });
 
-  load().catch(console.error);
+  load(true).catch((error) => {
+    toast(error instanceof Error ? error.message : "Erro ao carregar equipes.", "error");
+  });
 </script>

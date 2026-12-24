@@ -27,12 +27,11 @@ export class ExportContactsCsvService {
       contact.code,
       contact.name,
       contact.email,
-      contact.teamId ? teamsById.get(contact.teamId) ?? "" : "",
-      contact.active ? "ativo" : "inativo"
+      contact.teamId ? teamsById.get(contact.teamId) ?? "" : ""
     ]);
 
     return [
-      ["codigo", "nome", "email", "equipe", "status"].join(","),
+      ["codigo", "nome", "email", "equipe"].join(","),
       ...rows.map((row) => row.map(csvCell).join(","))
     ].join("\n");
   }

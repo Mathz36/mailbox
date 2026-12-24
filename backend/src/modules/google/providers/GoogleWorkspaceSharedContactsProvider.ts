@@ -6,6 +6,7 @@ import type { Team } from "../../teams/entities/Team.js";
 import { isLocalOnlyTeam } from "../../teams/constants/localOnlyTeam.js";
 import { SyncLog } from "../../sync/entities/SyncLog.js";
 import { SyncLogRepository } from "../../sync/repositories/SyncLogRepository.js";
+import { withRateLimitRetry } from "../services/WorkspaceSyncQueue.js";
 import type {
   GoogleContactsProvider,
   GoogleContactSyncResult,
@@ -329,23 +330,36 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
   }
 
   private async request(url: string, init: RequestInit): Promise<string> {
-    const token = await this.accessToken();
-    const response = await fetch(url, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "GData-Version": "3.0",
-        ...(init.headers ?? {})
+    return withRateLimitRetry(async () => {
+      const token = await this.accessToken();
+      const response = await fetch(url, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "GData-Version": "3.0",
+          ...(init.headers ?? {})
+        }
+      });
+
+      const text = await response.text();
+
+      if (!response.ok) {
+        if (response.status === 429 || response.status === 503) {
+          const retryError = new Error(text || response.statusText) as Error & { status?: number };
+          retryError.status = response.status;
+          throw retryError;
+        }
+        throw new AppError(`Erro na API de contatos compartilhados do Workspace: ${text || response.statusText}`, 502);
       }
+
+      return text;
+    }).catch((error) => {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        `Erro na API de contatos compartilhados do Workspace: ${error instanceof Error ? error.message : "Erro inesperado"}`,
+        502
+      );
     });
-
-    const text = await response.text();
-
-    if (!response.ok) {
-      throw new AppError(`Erro na API de contatos compartilhados do Workspace: ${text || response.statusText}`, 502);
-    }
-
-    return text;
   }
 
   private async accessToken(): Promise<string> {

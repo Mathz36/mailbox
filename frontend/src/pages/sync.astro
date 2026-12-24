@@ -14,26 +14,25 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   <section class="panel p-6">
     <p class="mb-4 text-sm text-slate-500">
-      A importação consulta somente os grupos das equipes cadastradas no MAILBOX. Contatos sem grupo são vinculados à equipe local SEM-EQUIPE, e contatos internos do domínio são ignorados.
+      As sincronizações em lote rodam em uma <strong>fila sequencial</strong> (um contato/grupo por vez, respeitando os limites da API do Google Workspace). A importação do diretório consulta somente os grupos das equipes cadastradas no MAILBOX e ignora endereços internos do domínio.
     </p>
     <div class="flex flex-wrap gap-3">
-      <button id="importDirectory" class="btn-primary">Importar contatos do diretório</button>
-      <button id="syncContacts" class="btn-primary">Sincronizar contatos</button>
-      <button id="syncTeams" class="btn-secondary">Sincronizar grupos/equipes</button>
-      <button id="syncAll" class="btn-secondary">Sincronizar tudo</button>
+      <button id="importDirectory" type="button" class="btn-primary">Importar contatos do diretório</button>
+      <button id="syncContacts" type="button" class="btn-primary">Sincronizar contatos</button>
+      <button id="syncTeams" type="button" class="btn-secondary">Sincronizar grupos/equipes</button>
+      <button id="syncAll" type="button" class="btn-secondary">Sincronizar tudo</button>
     </div>
-    <p id="syncFeedback" class="mt-4 hidden rounded-md px-3 py-2 text-sm"></p>
   </section>
 
   <section class="panel mt-6 p-6">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 class="font-semibold">Logs de sincronização</h2>
-        <p id="logSummary" class="mt-1 text-sm text-slate-500"></p>
+        <p id="logSummary" class="mt-1 text-sm text-slate-500">Logs mantidos automaticamente pelos últimos 90 dias.</p>
       </div>
       <div class="flex gap-2">
-        <button id="reloadLogs" class="btn-secondary">Atualizar</button>
-        <button id="clearLogs" class="btn-danger">Limpar logs</button>
+        <button id="reloadLogs" type="button" class="btn-secondary">Atualizar</button>
+        <button id="clearLogs" type="button" class="btn-danger">Limpar logs</button>
       </div>
     </div>
 
@@ -53,6 +52,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           <option value="syncContact">Sincronizar contato</option>
           <option value="updateContact">Atualizar contato</option>
           <option value="deleteContact">Excluir contato</option>
+          <option value="transferContact">Transferir contato</option>
           <option value="syncTeamGroup">Sincronizar grupo</option>
           <option value="deleteTeamGroup">Excluir grupo</option>
           <option value="addContactToGroup">Adicionar ao grupo</option>
@@ -82,15 +82,23 @@ import AppLayout from "../layouts/AppLayout.astro";
     <div id="logs" class="mt-5 overflow-hidden rounded-md border border-brand-100"></div>
 
     <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <button id="previousPage" class="btn-secondary">Anterior</button>
+      <button id="previousPage" type="button" class="btn-secondary">Anterior</button>
       <span id="pageInfo" class="text-sm text-slate-600"></span>
-      <button id="nextPage" class="btn-secondary">Próxima</button>
+      <button id="nextPage" type="button" class="btn-secondary">Próxima</button>
     </div>
   </section>
 </AppLayout>
 
 <script>
   import { api, debounce, escapeHtml, formatDate, waitForAuth } from "../lib/api";
+  import {
+    confirmModal,
+    runJobProgressModal,
+    setButtonLoading,
+    skeletonRows,
+    toast,
+    type SyncJobSnapshot
+  } from "../lib/ui";
 
   type Pagination = {
     page: number;
@@ -129,14 +137,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     ignored: number;
   };
 
-  type BatchResult = {
-    total: number;
-    synced: number;
-    failed: number;
-  };
-
   const logs = document.querySelector<HTMLDivElement>("#logs")!;
-  const feedback = document.querySelector<HTMLParagraphElement>("#syncFeedback")!;
   const pageInfo = document.querySelector<HTMLSpanElement>("#pageInfo")!;
   const logSummary = document.querySelector<HTMLParagraphElement>("#logSummary")!;
   const googleStatus = document.querySelector<HTMLParagraphElement>("#googleStatus")!;
@@ -149,43 +150,19 @@ import AppLayout from "../layouts/AppLayout.astro";
   const filterStatus = document.querySelector<HTMLSelectElement>("#filterStatus")!;
   const filterLimit = document.querySelector<HTMLSelectElement>("#filterLimit")!;
 
-  const syncButtons = [
-    document.querySelector<HTMLButtonElement>("#importDirectory")!,
-    document.querySelector<HTMLButtonElement>("#syncContacts")!,
-    document.querySelector<HTMLButtonElement>("#syncTeams")!,
-    document.querySelector<HTMLButtonElement>("#syncAll")!
-  ];
+  const importDirBtn = document.querySelector<HTMLButtonElement>("#importDirectory")!;
+  const syncContactsBtn = document.querySelector<HTMLButtonElement>("#syncContacts")!;
+  const syncTeamsBtn = document.querySelector<HTMLButtonElement>("#syncTeams")!;
+  const syncAllBtn = document.querySelector<HTMLButtonElement>("#syncAll")!;
 
   let currentPage = 1;
   let pagination: Pagination | null = null;
   let logsRequestId = 0;
 
-  const statusLabel = (status: string) =>
-    ({
-      success: "Sucesso",
-      error: "Erro"
-    })[status] ?? status;
-
-  function showFeedback(message: string, ok = true) {
-    feedback.textContent = message;
-    feedback.className = `mt-4 rounded-md px-3 py-2 text-sm ${ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`;
-  }
-
-  function setSyncLoading(activeButton: HTMLButtonElement | null, loading: boolean) {
-    syncButtons.forEach((button) => {
-      button.disabled = loading;
-    });
-
-    if (!activeButton) return;
-
-    if (loading) {
-      activeButton.dataset.defaultText = activeButton.textContent ?? "";
-      activeButton.textContent = "Sincronizando...";
-      return;
-    }
-
-    activeButton.textContent = activeButton.dataset.defaultText ?? activeButton.textContent;
-  }
+  const statusBadge = (status: string) =>
+    status === "error"
+      ? `<span class="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">Erro</span>`
+      : `<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Sucesso</span>`;
 
   function buildLogQuery() {
     const params = new URLSearchParams();
@@ -195,12 +172,15 @@ import AppLayout from "../layouts/AppLayout.astro";
     if (filterStatus.value) params.set("status", filterStatus.value);
     params.set("limit", filterLimit.value);
     params.set("page", String(currentPage));
-
     return params.toString();
   }
 
-  async function loadLogs() {
+  async function loadLogs(showSkeleton = false) {
     const requestId = ++logsRequestId;
+    if (showSkeleton) {
+      logs.innerHTML = `<table class="min-w-full"><tbody>${skeletonRows(4, 5)}</tbody></table>`;
+    }
+
     const data = await api<SyncLogsResponse>(`/sync/logs?${buildLogQuery()}`);
     if (requestId !== logsRequestId) return;
 
@@ -223,20 +203,20 @@ import AppLayout from "../layouts/AppLayout.astro";
               .map(
                 (log) => `
             <tr>
-              <td class="td">${escapeHtml(formatDate(log.createdAt))}</td>
-              <td class="td">${escapeHtml(log.actionLabel ?? log.action)}</td>
-              <td class="td">${escapeHtml(statusLabel(log.status))}</td>
+              <td class="td whitespace-nowrap">${escapeHtml(formatDate(log.createdAt))}</td>
+              <td class="td whitespace-nowrap">${escapeHtml(log.actionLabel ?? log.action)}</td>
+              <td class="td">${statusBadge(log.status)}</td>
               <td class="td">${escapeHtml(log.message)}</td>
             </tr>
           `
               )
-              .join("") || `<tr><td colspan="4" class="td text-center">Nenhum log registrado.</td></tr>`
+              .join("") || `<tr><td colspan="4" class="td text-center text-slate-500">Nenhum log registrado.</td></tr>`
           }
         </tbody>
       </table>
     `;
 
-    logSummary.textContent = `${pagination.total} registro(s) encontrado(s)`;
+    logSummary.textContent = `${pagination.total} registro(s) encontrado(s) · retenção automática de 90 dias`;
     pageInfo.textContent = `Página ${pagination.page} de ${pagination.totalPages}`;
     previousPageButton.disabled = !pagination.hasPreviousPage;
     nextPageButton.disabled = !pagination.hasNextPage;
@@ -249,111 +229,83 @@ import AppLayout from "../layouts/AppLayout.astro";
       : status.message;
   }
 
-  function resetAndLoadLogs() {
-    currentPage = 1;
-    loadLogs().catch(console.error);
+  async function runQueuedSync(path: string, button: HTMLButtonElement, loadingLabel: string) {
+    setButtonLoading(button, true, loadingLabel);
+    try {
+      const job = await api<SyncJobSnapshot>(`${path}?async=true`, { method: "POST" });
+      setButtonLoading(button, false);
+      const finished = await runJobProgressModal(job);
+      currentPage = 1;
+      await loadLogs();
+      if (finished.status === "completed" && finished.failed === 0) {
+        toast(`${finished.title}: ${finished.succeeded} de ${finished.total} processado(s) com sucesso.`, "success");
+      } else {
+        toast(`${finished.title}: ${finished.succeeded} sucesso(s) e ${finished.failed} falha(s).`, "warning");
+      }
+    } catch (error) {
+      setButtonLoading(button, false);
+      toast(error instanceof Error ? error.message : "Erro ao iniciar sincronização.", "error");
+    }
   }
 
-  async function clearLogs() {
-    if (!confirm("Limpar todos os logs de sincronização?")) return;
+  function resetAndLoadLogs() {
+    currentPage = 1;
+    void loadLogs();
+  }
 
-    clearLogsButton.disabled = true;
-    clearLogsButton.textContent = "Limpando...";
+  syncContactsBtn.addEventListener("click", () => void runQueuedSync("/sync/contacts", syncContactsBtn, "Enfileirando..."));
+  syncTeamsBtn.addEventListener("click", () => void runQueuedSync("/sync/teams", syncTeamsBtn, "Enfileirando..."));
+  syncAllBtn.addEventListener("click", () => void runQueuedSync("/sync/all", syncAllBtn, "Enfileirando..."));
 
+  importDirBtn.addEventListener("click", async () => {
+    const confirmed = await confirmModal({
+      title: "Importar contatos do diretório",
+      message: "A lista local de contatos será substituída pelo estado atual do diretório compartilhado do Google Workspace. Deseja continuar?",
+      confirmText: "Importar diretório",
+      variant: "warning"
+    });
+    if (!confirmed) return;
+
+    setButtonLoading(importDirBtn, true, "Importando diretório...");
+    try {
+      const result = await api<ImportDirectoryResult>("/sync/directory", { method: "POST" });
+      toast(
+        `Diretório importado: ${result.added} novo(s), ${result.updated} atualizado(s), ${result.removed} removido(s), ${result.assignedToTeams} em equipes, ${result.assignedToNoTeam} em SEM-EQUIPE.`,
+        "success",
+        7000
+      );
+      currentPage = 1;
+      await loadLogs();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao importar diretório.", "error");
+    } finally {
+      setButtonLoading(importDirBtn, false);
+    }
+  });
+
+  clearLogsButton.addEventListener("click", async () => {
+    const confirmed = await confirmModal({
+      title: "Limpar logs de sincronização",
+      message: "Todos os registros de sincronização armazenados no SQLite serão apagados permanentemente. Deseja continuar?",
+      confirmText: "Limpar logs",
+      variant: "danger"
+    });
+    if (!confirmed) return;
+
+    setButtonLoading(clearLogsButton, true, "Limpando...");
     try {
       await api("/sync/logs", { method: "DELETE" });
       currentPage = 1;
-      showFeedback("Logs limpos.");
+      toast("Logs limpos com sucesso.", "success");
       await loadLogs();
     } catch (error) {
-      showFeedback(error instanceof Error ? error.message : "Erro ao limpar logs.", false);
+      toast(error instanceof Error ? error.message : "Erro ao limpar logs.", "error");
     } finally {
-      clearLogsButton.disabled = false;
-      clearLogsButton.textContent = "Limpar logs";
-    }
-  }
-
-  document.querySelector<HTMLButtonElement>("#syncContacts")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget as HTMLButtonElement;
-    setSyncLoading(button, true);
-    try {
-      const result = await api<BatchResult>("/sync/contacts", { method: "POST" });
-      const ok = result.failed === 0;
-      showFeedback(
-        `Contatos sincronizados: ${result.synced} de ${result.total}${result.failed ? ` (${result.failed} falha(s) registrada(s) nos logs)` : ""}.`,
-        ok
-      );
-      currentPage = 1;
-      await loadLogs();
-    } catch (error) {
-      showFeedback(error instanceof Error ? error.message : "Erro ao sincronizar contatos.", false);
-    } finally {
-      setSyncLoading(button, false);
+      setButtonLoading(clearLogsButton, false);
     }
   });
 
-  document.querySelector<HTMLButtonElement>("#syncTeams")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget as HTMLButtonElement;
-    setSyncLoading(button, true);
-    try {
-      const result = await api<BatchResult>("/sync/teams", { method: "POST" });
-      const ok = result.failed === 0;
-      showFeedback(
-        `Grupos sincronizados: ${result.synced} de ${result.total}${result.failed ? ` (${result.failed} falha(s) registrada(s) nos logs)` : ""}.`,
-        ok
-      );
-      currentPage = 1;
-      await loadLogs();
-    } catch (error) {
-      showFeedback(error instanceof Error ? error.message : "Erro ao sincronizar grupos.", false);
-    } finally {
-      setSyncLoading(button, false);
-    }
-  });
-
-  document.querySelector<HTMLButtonElement>("#syncAll")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget as HTMLButtonElement;
-    setSyncLoading(button, true);
-    try {
-      const result = await api<{ groups: BatchResult; contacts: BatchResult }>("/sync/all", { method: "POST" });
-      const totalFailed = result.groups.failed + result.contacts.failed;
-      showFeedback(
-        `Sincronização concluída: ${result.groups.synced}/${result.groups.total} grupo(s) e ${result.contacts.synced}/${result.contacts.total} contato(s)${totalFailed ? ` (${totalFailed} falha(s) registrada(s) nos logs)` : ""}.`,
-        totalFailed === 0
-      );
-      currentPage = 1;
-      await loadLogs();
-    } catch (error) {
-      showFeedback(error instanceof Error ? error.message : "Erro na sincronização completa.", false);
-    } finally {
-      setSyncLoading(button, false);
-    }
-  });
-
-  document.querySelector<HTMLButtonElement>("#importDirectory")?.addEventListener("click", async (event) => {
-    if (!confirm("Importar contatos do diretório do Google Workspace? A lista local será substituída pelo estado atual do diretório.")) {
-      return;
-    }
-
-    const button = event.currentTarget as HTMLButtonElement;
-    setSyncLoading(button, true);
-
-    try {
-      const result = await api<ImportDirectoryResult>("/sync/directory", { method: "POST" });
-      showFeedback(
-        `Diretório importado: ${result.added} novo(s), ${result.updated} atualizado(s), ${result.removed} removido(s), ${result.assignedToTeams} vinculado(s) a equipes, ${result.assignedToNoTeam} em SEM-EQUIPE e ${result.ignored} interno(s) ignorado(s).`
-      );
-      currentPage = 1;
-      await loadLogs();
-    } catch (error) {
-      showFeedback(error instanceof Error ? error.message : "Erro ao importar diretório.", false);
-    } finally {
-      setSyncLoading(button, false);
-    }
-  });
-
-  document.querySelector("#reloadLogs")?.addEventListener("click", () => loadLogs().catch(console.error));
-  clearLogsButton.addEventListener("click", () => clearLogs().catch(console.error));
+  document.querySelector("#reloadLogs")?.addEventListener("click", () => void loadLogs(true));
   filterDate.addEventListener("change", resetAndLoadLogs);
   filterContact.addEventListener("input", debounce(resetAndLoadLogs, 250));
   filterAction.addEventListener("change", resetAndLoadLogs);
@@ -362,18 +314,20 @@ import AppLayout from "../layouts/AppLayout.astro";
   previousPageButton.addEventListener("click", () => {
     if (!pagination?.hasPreviousPage) return;
     currentPage -= 1;
-    loadLogs().catch(console.error);
+    void loadLogs();
   });
   nextPageButton.addEventListener("click", () => {
     if (!pagination?.hasNextPage) return;
     currentPage += 1;
-    loadLogs().catch(console.error);
+    void loadLogs();
   });
 
   async function init() {
     if (!(await waitForAuth())) return;
-    await Promise.all([loadGoogleStatus(), loadLogs()]);
+    await Promise.all([loadGoogleStatus(), loadLogs(true)]);
   }
 
-  init().catch(console.error);
+  init().catch((error) => {
+    toast(error instanceof Error ? error.message : "Erro ao carregar sincronização.", "error");
+  });
 </script>

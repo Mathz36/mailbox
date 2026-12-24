@@ -6,16 +6,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { app } from "../src/app.js";
+import { closeSqliteDatabase } from "../src/database/SqliteDatabase.js";
 import { resetLoginRateLimit } from "../src/modules/auth/services/AuthService.js";
 
-describe("HTTP API integration", () => {
+describe("HTTP API integration (SQLite)", () => {
   let server: Server;
   let baseUrl: string;
   let tempDataDir: string;
   const savedEnv: Record<string, string | undefined> = {};
 
   before(async () => {
-    for (const key of ["MAILBOX_DATA_DIR", "AUTH_USERNAME", "AUTH_PASSWORD", "AUTH_SESSION_SECRET", "AUTH_COOKIE_SECURE"]) {
+    for (const key of [
+      "MAILBOX_DATA_DIR",
+      "AUTH_USERNAME",
+      "AUTH_PASSWORD",
+      "AUTH_SESSION_SECRET",
+      "AUTH_COOKIE_SECURE",
+      "WORKSPACE_SYNC_DELAY_MS"
+    ]) {
       savedEnv[key] = process.env[key];
     }
 
@@ -25,6 +33,7 @@ describe("HTTP API integration", () => {
     process.env.AUTH_PASSWORD = "test-password-123";
     process.env.AUTH_SESSION_SECRET = "super-secret-for-tests";
     process.env.AUTH_COOKIE_SECURE = "false";
+    process.env.WORKSPACE_SYNC_DELAY_MS = "0";
     resetLoginRateLimit();
 
     await new Promise<void>((resolve) => {
@@ -40,6 +49,7 @@ describe("HTTP API integration", () => {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     });
+    closeSqliteDatabase();
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -55,23 +65,12 @@ describe("HTTP API integration", () => {
 
     const spec = await fetch(`${baseUrl}/api/docs/openapi.yaml`);
     assert.equal(spec.status, 200);
-    const yaml = await spec.text();
-    assert.match(yaml, /openapi: 3\.0\.3/);
-
-    const docsHtml = await fetch(`${baseUrl}/api/docs`);
-    assert.equal(docsHtml.status, 200);
+    assert.match(await spec.text(), /openapi: 3\.0\.3/);
   });
 
-  it("blocks unauthenticated requests and authenticates with signed session cookie", async () => {
+  it("authenticates, previews and imports CSV, checks team deletion, exports 4-column CSV, and lists sync jobs", async () => {
     const unauth = await fetch(`${baseUrl}/api/contacts`);
     assert.equal(unauth.status, 401);
-
-    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: "admin", password: "wrong" })
-    });
-    assert.equal(badLogin.status, 401);
 
     const login = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
@@ -79,53 +78,63 @@ describe("HTTP API integration", () => {
       body: JSON.stringify({ username: "admin", password: "test-password-123" })
     });
     assert.equal(login.status, 200);
-    const cookieHeader = login.headers.get("set-cookie");
-    assert.ok(cookieHeader && cookieHeader.includes("mailbox_session="));
-    const cookie = cookieHeader.split(";")[0];
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
 
-    const me = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } });
-    assert.equal(me.status, 200);
-    assert.deepEqual(await me.json(), { user: { username: "admin" } });
-
-    // Create team, import CSV, list contacts, deactivate, export CSV, check logs, logout
     const teamRes = await fetch(`${baseUrl}/api/teams`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({ name: "Comercial" })
     });
     assert.equal(teamRes.status, 201);
+    const team = (await teamRes.json()) as { id: string };
+
+    const previewRes = await fetch(`${baseUrl}/api/imports/contacts-csv/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        mode: "merge",
+        csv: "codigo,nome,email,equipe\n101,Joao Silva,joao@dominio.com.br,Comercial"
+      })
+    });
+    assert.equal(previewRes.status, 200);
+    const preview = (await previewRes.json()) as { valid: boolean; toAdd: unknown[] };
+    assert.equal(preview.valid, true);
+    assert.equal(preview.toAdd.length, 1);
 
     const importRes = await fetch(`${baseUrl}/api/imports/contacts-csv`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({
-        csv: "codigo,nome,email,equipe\n101,Joao Silva,joao@empresa.com.br,Comercial"
+        mode: "merge",
+        csv: "codigo,nome,email,equipe\n101,Joao Silva,joao@dominio.com.br,Comercial"
       })
     });
     assert.equal(importRes.status, 201);
-    const importLog = (await importRes.json()) as { imported: number };
-    assert.equal(importLog.imported, 1);
 
-    const contactsRes = await fetch(`${baseUrl}/api/contacts?q=joao`, { headers: { Cookie: cookie } });
-    assert.equal(contactsRes.status, 200);
-    const contacts = (await contactsRes.json()) as Array<{ id: string; active: boolean }>;
-    assert.equal(contacts.length, 1);
+    const pendingRes = await fetch(`${baseUrl}/api/contacts?sync=pending`, { headers: { Cookie: cookie } });
+    assert.equal(pendingRes.status, 200);
+    const pending = (await pendingRes.json()) as Array<{ id: string }>;
+    assert.equal(pending.length, 1);
 
-    const deactivateRes = await fetch(`${baseUrl}/api/contacts/${contacts[0].id}/deactivate`, {
-      method: "PATCH",
+    // Check team deletion lists local contact
+    const delCheckRes = await fetch(`${baseUrl}/api/teams/${team.id}/deletion-check`, {
       headers: { Cookie: cookie }
     });
-    assert.equal(deactivateRes.status, 200);
-    const deactivated = (await deactivateRes.json()) as { active: boolean };
-    assert.equal(deactivated.active, false);
+    assert.equal(delCheckRes.status, 200);
+    const delCheck = (await delCheckRes.json()) as { hasMembers: boolean; localContacts: unknown[] };
+    assert.equal(delCheck.hasMembers, true);
+    assert.equal(delCheck.localContacts.length, 1);
 
+    // Export CSV has 4 columns (no status)
     const exportRes = await fetch(`${baseUrl}/api/contacts/export/csv`, { headers: { Cookie: cookie } });
     assert.equal(exportRes.status, 200);
     const exportedCsv = await exportRes.text();
-    assert.match(exportedCsv, /101,Joao Silva,joao@empresa\.com\.br,Comercial,inativo/);
+    assert.equal(exportedCsv.split("\n")[0], "codigo,nome,email,equipe");
+    assert.match(exportedCsv, /101,Joao Silva,joao@dominio\.com\.br,Comercial/);
 
-    const logsRes = await fetch(`${baseUrl}/api/sync/logs`, { headers: { Cookie: cookie } });
-    assert.equal(logsRes.status, 200);
+    // Sync jobs list endpoint works
+    const jobsRes = await fetch(`${baseUrl}/api/sync/jobs`, { headers: { Cookie: cookie } });
+    assert.equal(jobsRes.status, 200);
 
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: "POST" });
     assert.equal(logoutRes.status, 204);

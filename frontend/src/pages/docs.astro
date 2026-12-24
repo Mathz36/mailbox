@@ -17,7 +17,7 @@ import AppFooter from "../components/AppFooter.astro";
       <main class="flex-1">
         <section class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
           <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
-            <a href="/login" class="flex items-center gap-3">
+            <a href="/" class="flex items-center gap-3">
               <img src={mailboxLogo.src} alt="MAILBOX" class="h-10 w-10" />
               <div>
                 <p class="text-sm font-bold tracking-wide text-brand-600">MAILBOX</p>
@@ -25,7 +25,8 @@ import AppFooter from "../components/AppFooter.astro";
               </div>
             </a>
             <div class="flex gap-2">
-              <a class="btn-secondary" href="/login">Voltar ao login</a>
+              <a class="btn-secondary" href="/">Ir para o Painel</a>
+              <a class="btn-secondary" href="/login">Login</a>
               <a id="apiDocsLink" class="btn-primary" href="/api/docs">Abrir OpenAPI</a>
             </div>
           </header>
@@ -33,60 +34,66 @@ import AppFooter from "../components/AppFooter.astro";
           <section class="panel p-6">
             <h2 class="text-xl font-bold">Visão geral</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600">
-              O MAILBOX centraliza contatos, equipes, importação CSV e sincronização com Google Workspace.
-              Para usar o sistema, entre com o usuário administrativo configurado no backend.
+              O MAILBOX centraliza contatos externos, equipes (Grupos do Google Workspace), importação/exportação CSV e sincronização em fila com o Google Workspace, usando um banco local <strong>SQLite</strong> (<code>mailbox.db</code>) com retenção automática de logs por <strong>90 dias</strong>.
+              Todo contato e toda equipe cadastrados no MAILBOX são considerados <strong>ativos</strong> — quando um colaborador ou grupo deixa de existir, o processo correto é a <strong>exclusão</strong>.
             </p>
           </section>
 
           <section class="mt-6 grid gap-4 md:grid-cols-2">
             <article class="panel p-5">
-              <h2 class="font-semibold">1. Entrar no sistema</h2>
+              <h2 class="font-semibold">1. Painel</h2>
               <p class="mt-2 text-sm leading-6 text-slate-600">
-                Acesse a tela de login, informe usuário e senha, e clique em Entrar. O botão Ver permite conferir a senha digitada.
+                Exibe total de contatos, contatos em <strong>SEM-EQUIPE</strong>, pendentes de sincronização, equipes, última sincronização, os 5 contatos mais recentes e os 5 logs mais recentes. Os cards são clicáveis e já abrem a lista filtrada.
               </p>
             </article>
 
             <article class="panel p-5">
-              <h2 class="font-semibold">2. Painel</h2>
+              <h2 class="font-semibold">2. Contatos</h2>
               <p class="mt-2 text-sm leading-6 text-slate-600">
-                O painel mostra totais de contatos, contatos ativos/inativos, equipes, contatos recentes e logs recentes de sincronização.
+                Cadastre, edite, filtre, ordene, pagine, exporte CSV, sincronize individualmente e exclua contatos. O campo <strong>Código</strong> aceita qualquer formato (número, palavra, sigla ou hash) e aparece no Workspace como <code>CÓDIGO - Nome</code>. Em caso de divergência com o Workspace, o sistema abre um modal de reconciliação para você escolher entre sincronizar novamente ou remover do MAILBOX.
               </p>
             </article>
 
             <article class="panel p-5">
-              <h2 class="font-semibold">3. Contatos</h2>
+              <h2 class="font-semibold">3. Equipes e Transferência</h2>
               <p class="mt-2 text-sm leading-6 text-slate-600">
-                Use a tela de contatos para cadastrar, editar, filtrar, exportar CSV, sincronizar individualmente, desativar e excluir contatos.
+                Equipes representam <strong>Grupos</strong> no Google Workspace. Você pode <strong>transferir todos os contatos</strong> de uma equipe para outra (removendo do grupo antigo e adicionando no novo um por vez, com progresso em tempo real) e opcionalmente excluir a equipe antiga ao final (com confirmação dupla). Ao excluir uma equipe, o sistema lista eventuais membros e remove <strong>somente o grupo</strong> — os contatos nunca são excluídos (contatos locais vão para <strong>SEM-EQUIPE</strong>).
               </p>
             </article>
 
             <article class="panel p-5">
-              <h2 class="font-semibold">4. Equipes</h2>
+              <h2 class="font-semibold">4. Sincronização em fila</h2>
               <p class="mt-2 text-sm leading-6 text-slate-600">
-                Equipes agrupam contatos e são usadas para criar/sincronizar grupos no Google Workspace.
-              </p>
-            </article>
-
-            <article class="panel p-5">
-              <h2 class="font-semibold">5. Importação CSV</h2>
-              <p class="mt-2 text-sm leading-6 text-slate-600">
-                Importe uma lista CSV no formato codigo, nome, email e equipe (separado por vírgula ou ponto e vírgula). Se alguma linha tiver erro, a lista anterior é mantida.
-              </p>
-            </article>
-
-            <article class="panel p-5">
-              <h2 class="font-semibold">6. Sincronização</h2>
-              <p class="mt-2 text-sm leading-6 text-slate-600">
-                Importe contatos do diretório ou sincronize contatos, grupos de equipes ou tudo de uma vez. A mesma tela permite consultar, filtrar e limpar logs de sincronização.
+                Sincronizações em lote rodam em uma <strong>fila sequencial</strong> com intervalo configurável (<code>WORKSPACE_SYNC_DELAY_MS</code>) e retry com backoff exponencial, evitando estouro de cota da API do Google. A tela mostra o progresso ao vivo e mantém logs pesquisáveis pelos últimos 90 dias.
               </p>
             </article>
           </section>
 
-          <section class="panel mt-6 p-6">
-            <h2 class="text-xl font-bold">Formato CSV</h2>
-            <pre class="mt-4 overflow-x-auto rounded-md bg-slate-950 p-4 text-sm text-white">codigo,nome,email,equipe
+          <section class="panel mt-6 space-y-4 p-6">
+            <h2 class="text-xl font-bold">5. Importação e Exportação CSV (Mesclar vs Substituir)</h2>
+            <p class="text-sm leading-6 text-slate-600">
+              O formato do arquivo CSV tem exatamente <strong>4 colunas</strong> — idêntico na importação e na exportação — e aceita vírgula (<code>,</code>) ou ponto e vírgula (<code>;</code>, padrão do Excel em PT-BR). Antes de gravar qualquer alteração, clique em <strong>Analisar prévia (Diff)</strong> para ver exatamente quantos contatos serão adicionados, alterados ou removidos.
+            </p>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="rounded-md border border-brand-200 bg-brand-50/50 p-4">
+                <h3 class="font-bold text-brand-900">Modo Mesclar (recomendado)</h3>
+                <p class="mt-1 text-xs leading-5 text-slate-700">
+                  Adiciona contatos novos e atualiza os existentes (comparando pelo <strong>e-mail</strong>). Todos os demais contatos já cadastrados no MAILBOX que não estiverem no CSV continuam intactos.
+                </p>
+              </div>
+              <div class="rounded-md border border-amber-200 bg-amber-50/60 p-4">
+                <h3 class="font-bold text-amber-950">Modo Substituir tudo</h3>
+                <p class="mt-1 text-xs leading-5 text-amber-950">
+                  Substitui <strong>toda a base local</strong> pelo conteúdo do arquivo CSV. Contatos que existiam no MAILBOX e não constam no CSV serão removidos localmente (com aviso e confirmação antes de aplicar).
+                </p>
+              </div>
+            </div>
+            <pre class="overflow-x-auto rounded-md bg-slate-950 p-4 text-sm text-white">codigo,nome,email,equipe
 101,João Silva,joao.silva@dominio.com.br,Comercial
 102,Maria Souza,maria.souza@dominio.com.br,Financeiro</pre>
+            <p class="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+              <strong>Migração de versão anterior:</strong> se você exportou um CSV de uma versão antiga que possuía a coluna <code>status</code>, basta apagar essa coluna antes de importar no novo servidor com SQLite. Após importar o CSV, acesse <strong>Sincronização</strong> para enviar as mudanças ao Google Workspace.
+            </p>
           </section>
 
           <section class="panel mt-6 p-6">

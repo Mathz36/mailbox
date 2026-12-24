@@ -5,31 +5,89 @@ import AppLayout from "../layouts/AppLayout.astro";
 <AppLayout title="Importação CSV">
   <section class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
     <div class="panel p-5">
-      <form id="importForm" class="space-y-4">
-        <label class="block space-y-2">
-          <span class="label">Arquivo CSV</span>
-          <input id="csvFile" class="input" type="file" accept=".csv,text/csv" required />
-        </label>
-        <p class="text-xs text-slate-500">
-          Aceita vírgula (<code>,</code>) ou ponto e vírgula (<code>;</code>). Após importar, acesse <strong>Sincronização</strong> para enviar as alterações ao Google Workspace.
-        </p>
-        <button class="btn-primary">Importar contatos</button>
+      <form id="importForm" class="space-y-5">
+        <div>
+          <span class="label block">1. Escolha o modo de importação</span>
+          <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <label class="cursor-pointer rounded-lg border-2 border-brand-200 bg-brand-50/50 p-3.5 transition has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="importMode" value="merge" checked class="h-4 w-4 text-brand-600" />
+                <span class="font-bold text-brand-900">Mesclar (recomendado)</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-5 text-slate-600">
+                <strong>Adiciona</strong> novos contatos e <strong>atualiza</strong> os existentes (pelo e-mail). Contatos que já estão no MAILBOX e não vieram no CSV são <strong>mantidos</strong>.
+              </p>
+            </label>
+
+            <label class="cursor-pointer rounded-lg border-2 border-slate-200 bg-white p-3.5 transition has-[:checked]:border-amber-600 has-[:checked]:bg-amber-50/50">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="importMode" value="replace" class="h-4 w-4 text-amber-600" />
+                <span class="font-bold text-brand-900">Substituir tudo</span>
+              </div>
+              <p class="mt-1.5 text-xs leading-5 text-slate-600">
+                Substitui <strong>toda a lista local</strong> pelo arquivo CSV. Contatos existentes que não estiverem no CSV serão <strong>removidos do MAILBOX</strong>.
+              </p>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <span class="label block">2. Selecione ou arraste o arquivo CSV</span>
+          <div
+            id="dropZone"
+            class="mt-2 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-brand-200 bg-brand-50/40 px-4 py-6 text-center transition hover:border-brand-400"
+          >
+            <p class="text-sm font-semibold text-brand-900">Arraste seu arquivo .csv aqui ou clique para selecionar</p>
+            <p id="selectedFileName" class="mt-1 text-xs text-slate-500">Aceita vírgula (,) ou ponto e vírgula (;) — padrão Excel</p>
+            <input id="csvFile" class="sr-only" type="file" accept=".csv,text/csv" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button id="previewBtn" type="submit" class="btn-primary">Analisar prévia (Diff)</button>
+          <button id="downloadTemplate" type="button" class="btn-secondary">Baixar modelo CSV</button>
+        </div>
       </form>
-      <div id="result" class="mt-5 hidden rounded-md border border-slate-200 bg-slate-50 p-4"></div>
+
+      <div id="previewPanel" class="mt-5 hidden space-y-4 rounded-lg border border-brand-200 bg-slate-50 p-4"></div>
+      <div id="resultPanel" class="mt-5 hidden rounded-lg border border-emerald-200 bg-emerald-50 p-4"></div>
     </div>
 
-    <div class="panel p-5">
-      <h2 class="font-semibold">Formato aceito</h2>
-      <pre class="mt-4 overflow-x-auto rounded-md bg-slate-950 p-4 text-sm text-white">codigo,nome,email,equipe
+    <div class="space-y-4">
+      <div class="panel p-5">
+        <div class="flex items-center gap-2">
+          <h2 class="font-semibold">Formato aceito (4 colunas)</h2>
+          <span class="group relative inline-flex" tabindex="0">
+            <span class="help-tip" aria-label="Ajuda sobre a coluna código">?</span>
+            <span class="help-tip-box">
+              A coluna <strong>codigo</strong> aceita números, palavras, siglas ou hashes do seu sistema. Não inclua coluna <code>status</code> (todos os contatos no MAILBOX são ativos).
+            </span>
+          </span>
+        </div>
+        <pre class="mt-3 overflow-x-auto rounded-md bg-slate-950 p-4 text-xs leading-6 text-white">codigo,nome,email,equipe
 101,João Silva,joao.silva@dominio.com.br,Comercial
 102,Maria Souza,maria.souza@dominio.com.br,Financeiro</pre>
+        <p class="mt-3 text-xs leading-5 text-slate-600">
+          O formato de importação é <strong>idêntico</strong> ao de exportação. Se você exportou uma planilha antiga com a coluna <code>status</code>, remova essa coluna antes de importar.
+        </p>
+      </div>
+
+      <div class="panel border-amber-200 bg-amber-50/70 p-4 text-xs leading-5 text-amber-950">
+        <p class="font-bold">Importante sobre o Google Workspace</p>
+        <p class="mt-1">
+          A importação CSV altera <strong>apenas a base local (SQLite)</strong> do MAILBOX por segurança. Após importar, acesse a tela <strong>Sincronização</strong> para enviar os grupos e contatos ao Google Workspace pela fila sequencial.
+        </p>
+      </div>
     </div>
   </section>
 
   <section class="panel mt-6 p-5">
     <div class="flex items-center justify-between gap-3">
-      <h2 class="font-semibold">Histórico de importação</h2>
-      <button id="reloadLogs" class="btn-secondary">Atualizar</button>
+      <div>
+        <h2 class="font-semibold">Histórico de importação</h2>
+        <p class="text-xs text-slate-500">Logs mantidos automaticamente pelos últimos 90 dias.</p>
+      </div>
+      <button id="reloadLogs" type="button" class="btn-secondary">Atualizar</button>
     </div>
     <div id="logs" class="mt-4 space-y-4"></div>
   </section>
@@ -37,41 +95,134 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <script>
   import { api, escapeHtml, formatDate, waitForAuth } from "../lib/api";
+  import { confirmModal, setButtonLoading, toast } from "../lib/ui";
+
+  type ImportMode = "merge" | "replace";
 
   type ImportErrorItem = {
     line: number;
     reason: string;
   };
 
+  type CsvPreview = {
+    mode: ImportMode;
+    totalRows: number;
+    valid: boolean;
+    errors: ImportErrorItem[];
+    newTeams: string[];
+    toAdd: Array<{ code: string; name: string; email: string; team: string }>;
+    toUpdate: Array<{
+      email: string;
+      before: { code: string; name: string; team: string };
+      after: { code: string; name: string; team: string };
+    }>;
+    unchanged: number;
+    toRemove: Array<{ code: string; name: string; email: string; team: string }>;
+  };
+
   type ImportLog = {
     id: string;
+    mode: ImportMode;
     totalRows: number;
     imported: number;
+    added: number;
+    updated: number;
+    removed: number;
     errors: ImportErrorItem[];
     createdAt: string;
   };
 
   const form = document.querySelector<HTMLFormElement>("#importForm")!;
+  const dropZone = document.querySelector<HTMLDivElement>("#dropZone")!;
   const csvFileInput = document.querySelector<HTMLInputElement>("#csvFile")!;
-  const result = document.querySelector<HTMLDivElement>("#result")!;
+  const selectedFileName = document.querySelector<HTMLParagraphElement>("#selectedFileName")!;
+  const previewBtn = document.querySelector<HTMLButtonElement>("#previewBtn")!;
+  const previewPanel = document.querySelector<HTMLDivElement>("#previewPanel")!;
+  const resultPanel = document.querySelector<HTMLDivElement>("#resultPanel")!;
   const logs = document.querySelector<HTMLDivElement>("#logs")!;
+
+  let selectedFile: File | null = null;
+  let lastPreview: CsvPreview | null = null;
+
+  function getSelectedMode(): ImportMode {
+    const checked = document.querySelector<HTMLInputElement>('input[name="importMode"]:checked');
+    return checked?.value === "replace" ? "replace" : "merge";
+  }
+
+  function setSelectedFile(file: File | null) {
+    selectedFile = file;
+    lastPreview = null;
+    previewPanel.classList.add("hidden");
+    resultPanel.classList.add("hidden");
+    selectedFileName.textContent = file
+      ? `Arquivo selecionado: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+      : "Aceita vírgula (,) ou ponto e vírgula (;) — padrão Excel";
+  }
+
+  dropZone.addEventListener("click", () => csvFileInput.click());
+  csvFileInput.addEventListener("change", () => setSelectedFile(csvFileInput.files?.[0] ?? null));
+  dropZone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    dropZone.classList.add("border-brand-600", "bg-brand-100/50");
+  });
+  dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("border-brand-600", "bg-brand-100/50");
+  });
+  dropZone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    dropZone.classList.remove("border-brand-600", "bg-brand-100/50");
+    const file = event.dataTransfer?.files?.[0] ?? null;
+    if (file) setSelectedFile(file);
+  });
+
+  document.querySelectorAll<HTMLInputElement>('input[name="importMode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (lastPreview) {
+        previewPanel.classList.add("hidden");
+        lastPreview = null;
+      }
+    });
+  });
+
+  document.querySelector("#downloadTemplate")?.addEventListener("click", () => {
+    const csv = [
+      "codigo,nome,email,equipe",
+      "101,João Silva,joao.silva@dominio.com.br,Comercial",
+      "102,Maria Souza,maria.souza@dominio.com.br,Financeiro"
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "modelo-contatos-mailbox.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
 
   function renderLog(log: ImportLog) {
     const failed = log.errors?.length ?? 0;
+    const modeLabel = log.mode === "merge" ? "Mesclar" : "Substituir";
     return `
       <article class="rounded-md border border-slate-200 p-4">
-        <div class="flex flex-wrap justify-between gap-2">
-          <p class="font-medium">${escapeHtml(formatDate(log.createdAt))}</p>
-          <p class="text-sm text-slate-500">${escapeHtml(log.imported)} importados, ${escapeHtml(failed)} erros, ${escapeHtml(log.totalRows)} linhas</p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <p class="font-medium">${escapeHtml(formatDate(log.createdAt))}</p>
+            <span class="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">${modeLabel}</span>
+          </div>
+          <p class="text-xs text-slate-500">
+            ${escapeHtml(log.totalRows)} linha(s) · +${escapeHtml(log.added)} novo(s) · ~${escapeHtml(log.updated)} atualizado(s) · -${escapeHtml(log.removed)} removido(s) · ${escapeHtml(failed)} erro(s)
+          </p>
         </div>
         ${
           log.errors?.length
             ? `
-          <ul class="mt-3 space-y-2 text-sm text-red-700">
+          <ul class="mt-3 space-y-1 text-sm text-red-700">
             ${log.errors.map((error) => `<li>Linha ${escapeHtml(error.line)}: ${escapeHtml(error.reason)}</li>`).join("")}
           </ul>
         `
-            : `<p class="mt-3 text-sm text-emerald-700">Sem erros</p>`
+            : `<p class="mt-2 text-xs font-medium text-emerald-700">Importado sem erros</p>`
         }
       </article>
     `;
@@ -79,50 +230,158 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   async function loadLogs() {
     if (!(await waitForAuth())) return;
+    logs.innerHTML = `<div class="h-16 animate-pulse rounded-md bg-slate-100"></div>`;
     const data = await api<ImportLog[]>("/imports/logs");
     logs.innerHTML = data.map(renderLog).join("") || `<p class="text-sm text-slate-500">Nenhuma importação registrada.</p>`;
   }
 
+  function renderPreview(preview: CsvPreview) {
+    lastPreview = preview;
+    previewPanel.classList.remove("hidden");
+    resultPanel.classList.add("hidden");
+
+    const modeTitle = preview.mode === "merge" ? "Mesclar com base atual" : "Substituir toda a base local";
+
+    if (!preview.valid) {
+      previewPanel.innerHTML = `
+        <div class="flex items-center justify-between">
+          <p class="font-bold text-red-700">Prévia bloqueada — corrija os erros no CSV</p>
+          <span class="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">${preview.errors.length} erro(s)</span>
+        </div>
+        <ul class="max-h-48 space-y-1 overflow-y-auto text-sm text-red-700">
+          ${preview.errors.map((e) => `<li>• Linha ${escapeHtml(e.line)}: ${escapeHtml(e.reason)}</li>`).join("")}
+        </ul>
+      `;
+      return;
+    }
+
+    previewPanel.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p class="font-bold text-brand-900">Prévia da importação (${escapeHtml(modeTitle)})</p>
+          <p class="text-xs text-slate-600">${preview.totalRows} linha(s) válidas analisadas. Nenhuma alteração foi salva ainda.</p>
+        </div>
+        <span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Pronto para importar</span>
+      </div>
+
+      <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="rounded bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Novos</dt><dd class="text-xl font-bold text-emerald-700">+${preview.toAdd.length}</dd></div>
+        <div class="rounded bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Alterados</dt><dd class="text-xl font-bold text-brand-600">${preview.toUpdate.length}</dd></div>
+        <div class="rounded bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Inalterados</dt><dd class="text-xl font-bold text-slate-500">${preview.unchanged}</dd></div>
+        <div class="rounded bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Removidos</dt><dd class="text-xl font-bold ${preview.toRemove.length ? "text-red-700" : "text-slate-400"}">-${preview.toRemove.length}</dd></div>
+      </dl>
+
+      ${
+        preview.newTeams.length
+          ? `<p class="rounded bg-brand-50 px-3 py-2 text-xs text-brand-900"><strong>Novas equipes que serão criadas localmente:</strong> ${preview.newTeams.map(escapeHtml).join(", ")}</p>`
+          : ""
+      }
+
+      ${
+        preview.toAdd.length
+          ? `<details class="rounded bg-white p-3 text-xs"><summary class="cursor-pointer font-semibold text-emerald-800">Ver ${preview.toAdd.length} novo(s) contato(s)</summary><ul class="mt-2 max-h-36 space-y-1 overflow-y-auto text-slate-700">${preview.toAdd.map((c) => `<li>+ ${escapeHtml(c.code)} - ${escapeHtml(c.name)} (${escapeHtml(c.email)}) · ${escapeHtml(c.team)}</li>`).join("")}</ul></details>`
+          : ""
+      }
+
+      ${
+        preview.toUpdate.length
+          ? `<details class="rounded bg-white p-3 text-xs"><summary class="cursor-pointer font-semibold text-brand-800">Ver ${preview.toUpdate.length} contato(s) alterado(s)</summary><ul class="mt-2 max-h-36 space-y-1.5 overflow-y-auto text-slate-700">${preview.toUpdate.map((u) => `<li><strong>${escapeHtml(u.email)}</strong>: ${escapeHtml(u.before.code)} - ${escapeHtml(u.before.name)} (${escapeHtml(u.before.team)}) → <strong>${escapeHtml(u.after.code)} - ${escapeHtml(u.after.name)} (${escapeHtml(u.after.team)})</strong></li>`).join("")}</ul></details>`
+          : ""
+      }
+
+      ${
+        preview.toRemove.length
+          ? `<details class="rounded border border-red-200 bg-red-50 p-3 text-xs"><summary class="cursor-pointer font-semibold text-red-800">Ver ${preview.toRemove.length} contato(s) que serão removidos do MAILBOX</summary><ul class="mt-2 max-h-36 space-y-1 overflow-y-auto text-red-800">${preview.toRemove.map((c) => `<li>- ${escapeHtml(c.code)} - ${escapeHtml(c.name)} (${escapeHtml(c.email)})</li>`).join("")}</ul></details>`
+          : ""
+      }
+
+      <div class="flex flex-wrap justify-end gap-2 pt-2">
+        <button id="cancelPreviewBtn" type="button" class="btn-secondary">Cancelar</button>
+        <button id="confirmImportBtn" type="button" class="${preview.mode === "replace" && preview.toRemove.length ? "btn-warning" : "btn-primary"}">Confirmar importação</button>
+      </div>
+    `;
+
+    previewPanel.querySelector("#cancelPreviewBtn")?.addEventListener("click", () => {
+      previewPanel.classList.add("hidden");
+      lastPreview = null;
+    });
+
+    previewPanel.querySelector<HTMLButtonElement>("#confirmImportBtn")?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget as HTMLButtonElement;
+      if (!selectedFile || !lastPreview) return;
+
+      if (lastPreview.mode === "replace" && lastPreview.toRemove.length > 0) {
+        const ok = await confirmModal({
+          title: "Confirmar substituição completa",
+          message: `O modo Substituir vai remover ${lastPreview.toRemove.length} contato(s) existentes da base local do MAILBOX. Deseja continuar?`,
+          confirmText: "Sim, substituir lista local",
+          variant: "warning"
+        });
+        if (!ok) return;
+      }
+
+      setButtonLoading(btn, true, "Importando...");
+      try {
+        const body = new FormData();
+        body.append("file", selectedFile);
+        body.append("mode", lastPreview.mode);
+
+        const log = await api<ImportLog>("/imports/contacts-csv", {
+          method: "POST",
+          body
+        });
+
+        previewPanel.classList.add("hidden");
+        resultPanel.classList.remove("hidden");
+        resultPanel.innerHTML = `
+          <p class="font-bold text-emerald-900">Importação concluída no MAILBOX!</p>
+          <p class="mt-1 text-sm text-emerald-800">
+            Modo <strong>${log.mode === "merge" ? "Mesclar" : "Substituir"}</strong>:
+            +${log.added} novo(s), ${log.updated} atualizado(s), ${log.removed} removido(s).
+          </p>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-white/80 p-3 text-xs text-slate-700">
+            <span><strong>Próximo passo:</strong> vá até Sincronização para enviar os grupos e contatos ao Google Workspace.</span>
+            <a href="/sync" class="btn-primary px-3 py-1.5 text-xs">Ir para Sincronização</a>
+          </div>
+        `;
+        toast("CSV importado com sucesso na base local.", "success");
+        setSelectedFile(null);
+        csvFileInput.value = "";
+        await loadLogs();
+      } catch (error) {
+        setButtonLoading(btn, false);
+        toast(error instanceof Error ? error.message : "Erro ao confirmar importação.", "error");
+      }
+    });
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const file = csvFileInput.files?.[0];
-    if (!file) return;
+    if (!selectedFile) {
+      toast("Selecione um arquivo CSV primeiro.", "warning");
+      return;
+    }
 
     const body = new FormData();
-    body.append("file", file);
-    result.classList.remove("hidden");
+    body.append("file", selectedFile);
+    body.append("mode", getSelectedMode());
 
+    setButtonLoading(previewBtn, true, "Analisando CSV...");
     try {
-      const data = await api<ImportLog>("/imports/contacts-csv", {
+      const preview = await api<CsvPreview>("/imports/contacts-csv/preview", {
         method: "POST",
         body
       });
-
-      result.innerHTML = `
-        <p class="font-medium">Relatório da importação</p>
-        <dl class="mt-3 grid gap-3 sm:grid-cols-3">
-          <div><dt class="text-xs text-slate-500">Linhas</dt><dd class="text-xl font-semibold">${escapeHtml(data.totalRows)}</dd></div>
-          <div><dt class="text-xs text-slate-500">Importados</dt><dd class="text-xl font-semibold text-emerald-700">${escapeHtml(data.imported)}</dd></div>
-          <div><dt class="text-xs text-slate-500">Erros</dt><dd class="text-xl font-semibold ${data.errors?.length ? "text-red-700" : "text-emerald-700"}">${data.errors?.length ? escapeHtml(data.errors.length) : "Sem erros"}</dd></div>
-        </dl>
-        ${
-          data.errors?.length
-            ? `
-          <p class="mt-4 text-sm font-medium text-red-700">Importação cancelada. A lista anterior foi mantida.</p>
-          <ul class="mt-2 space-y-1 text-sm text-red-700">
-            ${data.errors.map((error) => `<li>Linha ${escapeHtml(error.line)}: ${escapeHtml(error.reason)}</li>`).join("")}
-          </ul>
-        `
-            : `<p class="mt-4 text-sm font-medium text-emerald-700">Lista anterior substituída pelo CSV importado.</p>`
-        }
-      `;
-      form.reset();
-      await loadLogs();
+      renderPreview(preview);
     } catch (error) {
-      result.innerHTML = `<p class="text-sm text-red-700">${escapeHtml(error instanceof Error ? error.message : "Erro ao importar CSV")}</p>`;
+      toast(error instanceof Error ? error.message : "Erro ao analisar CSV.", "error");
+    } finally {
+      setButtonLoading(previewBtn, false);
     }
   });
 
-  document.querySelector("#reloadLogs")?.addEventListener("click", () => loadLogs().catch(console.error));
-  loadLogs().catch(console.error);
+  document.querySelector("#reloadLogs")?.addEventListener("click", () => void loadLogs());
+  loadLogs().catch((error) => {
+    toast(error instanceof Error ? error.message : "Erro ao carregar histórico.", "error");
+  });
 </script>

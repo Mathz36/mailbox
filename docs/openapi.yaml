@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: MAILBOX API
-  version: 1.0.0
-  description: API para login local, gestao de contatos/equipes, importacao CSV e sincronizacao com Google Workspace.
+  version: 2.0.0
+  description: API para login local, gestao de contatos/equipes em SQLite, importacao CSV com previa (mesclar/substituir), transferencia entre equipes e sincronizacao em fila com Google Workspace.
 servers:
   - url: /api
     description: Mesmo host usado para acessar a documentacao
@@ -11,7 +11,7 @@ tags:
   - name: Auth
   - name: Contacts
   - name: Teams
-    description: Agrupam contatos e sincronizam com Grupos do Google Workspace (nao com labels tradicionais)
+    description: Agrupam contatos e sincronizam com Grupos do Google Workspace
   - name: Imports
   - name: Google Workspace
   - name: Sync
@@ -97,9 +97,10 @@ paths:
           schema:
             type: string
         - in: query
-          name: active
+          name: sync
           schema:
-            type: boolean
+            type: string
+            enum: [synced, pending]
       responses:
         "200":
           description: Lista de contatos.
@@ -112,7 +113,7 @@ paths:
     post:
       tags: [Contacts]
       summary: Cria contato.
-      description: Cria o contato no diretorio compartilhado e no grupo da equipe antes de grava-lo no JSON local. Em caso de falha no Workspace, o JSON nao e alterado.
+      description: Cria o contato no diretorio compartilhado e no grupo da equipe antes de grava-lo no SQLite local. Em caso de falha no Workspace, o banco nao e alterado.
       requestBody:
         required: true
         content:
@@ -135,7 +136,7 @@ paths:
   /contacts/export/csv:
     get:
       tags: [Contacts]
-      summary: Exporta contatos em CSV.
+      summary: Exporta contatos em CSV (codigo,nome,email,equipe).
       responses:
         "200":
           description: Arquivo CSV.
@@ -161,7 +162,7 @@ paths:
     put:
       tags: [Contacts]
       summary: Atualiza contato.
-      description: Quando ha alteracao de dados de diretorio ou equipe, confirma a existencia no Workspace, aplica as mudancas la e somente depois persiste no JSON. Alteracoes exclusivas de status `active` sao aplicadas localmente.
+      description: Confirma a existencia no Workspace, aplica as alteracoes la e somente depois persiste no SQLite. Retorna detalhes de reconciliacao em caso de divergencia (409).
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -188,9 +189,13 @@ paths:
     delete:
       tags: [Contacts]
       summary: Remove contato.
-      description: Confirma e remove o contato do grupo e do diretorio antes de exclui-lo do JSON local.
+      description: Remove do grupo e do diretorio do Workspace antes de excluir do SQLite. Use `forceLocal=true` para reconciliar e remover localmente quando o contato ja foi excluido externamente no Workspace.
       parameters:
         - $ref: "#/components/parameters/Id"
+        - in: query
+          name: forceLocal
+          schema:
+            type: boolean
       responses:
         "204":
           description: Contato removido.
@@ -200,29 +205,13 @@ paths:
           $ref: "#/components/responses/Conflict"
         "502":
           $ref: "#/components/responses/WorkspaceError"
-  /contacts/{id}/deactivate:
-    patch:
-      tags: [Contacts]
-      summary: Desativa contato localmente.
-      parameters:
-        - $ref: "#/components/parameters/Id"
-      responses:
-        "200":
-          description: Contato desativado.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Contact"
-        "404":
-          $ref: "#/components/responses/NotFound"
   /teams:
     get:
       tags: [Teams]
-      summary: Lista equipes.
-      description: Retorna todas as equipes cadastradas com contagem de contatos em cada uma.
+      summary: Lista equipes com contagem de contatos.
       responses:
         "200":
-          description: Lista de equipes com suas informacoes de sincronizacao no Google Workspace.
+          description: Lista de equipes.
           content:
             application/json:
               schema:
@@ -237,8 +226,7 @@ paths:
                           example: 4
     post:
       tags: [Teams]
-      summary: Cria equipe.
-      description: Cria uma nova equipe local, que pode ser enviada ao Google Workspace pela sincronizacao de equipes.
+      summary: Cria equipe local.
       requestBody:
         required: true
         content:
@@ -247,7 +235,7 @@ paths:
               $ref: "#/components/schemas/TeamInput"
       responses:
         "201":
-          description: Equipe criada localmente.
+          description: Equipe criada.
           content:
             application/json:
               schema:
@@ -258,7 +246,6 @@ paths:
     get:
       tags: [Teams]
       summary: Busca equipe por ID.
-      description: Retorna os detalhes de uma equipe, incluindo seu grupo no Google Workspace.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -272,24 +259,73 @@ paths:
           $ref: "#/components/responses/NotFound"
     delete:
       tags: [Teams]
-      summary: Remove equipe.
-      description: Se o grupo existir no Workspace, exclui-o primeiro e depois remove do JSON. Equipes criadas apenas localmente e ainda nao sincronizadas podem ser removidas diretamente. Nao e possivel deletar equipes com contatos vinculados ou a equipe SEM-EQUIPE.
+      summary: Remove equipe (somente o grupo, preservando membros).
+      description: Exclui somente o grupo no Google Workspace e a equipe no SQLite. Caso existam membros locais ou no grupo do Workspace, exige `confirmWithMembers=true` e move contatos locais para SEM-EQUIPE.
       parameters:
         - $ref: "#/components/parameters/Id"
+        - in: query
+          name: confirmWithMembers
+          schema:
+            type: boolean
       responses:
         "204":
           description: Equipe removida.
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Equipe com contatos, equipe protegida ou grupo sincronizado ausente no Workspace.
+          $ref: "#/components/responses/Conflict"
         "502":
           $ref: "#/components/responses/WorkspaceError"
-  /imports/contacts-csv:
+  /teams/{id}/deletion-check:
+    get:
+      tags: [Teams]
+      summary: Verifica membros locais e do Google Workspace antes de excluir a equipe.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Resumo de membros vinculados a equipe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamDeletionCheck"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /teams/{id}/transfer:
+    post:
+      tags: [Teams]
+      summary: Inicia transferencia em fila de todos os contatos da equipe para outra equipe.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetTeamId]
+              properties:
+                targetTeamId:
+                  type: string
+                  format: uuid
+                deleteSourceTeam:
+                  type: boolean
+                  default: false
+      responses:
+        "202":
+          description: Job de transferencia enfileirado. Acompanhe via GET /sync/jobs/{jobId}.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /imports/contacts-csv/preview:
     post:
       tags: [Imports]
-      summary: Importa contatos por CSV.
-      description: Aceita multipart com campo `file` ou JSON com campo `csv`. Suporta delimitador `,` ou `;`. Se houver qualquer erro de validacao ou arquivo vazio, a lista anterior e mantida.
+      summary: Analisa um CSV e retorna a previa (Diff) sem alterar o banco.
       requestBody:
         required: true
         content:
@@ -300,6 +336,9 @@ paths:
                 file:
                   type: string
                   format: binary
+                mode:
+                  type: string
+                  enum: [merge, replace]
           application/json:
             schema:
               type: object
@@ -308,6 +347,48 @@ paths:
                 csv:
                   type: string
                   example: "codigo,nome,email,equipe\n101,Joao Silva,joao@dominio.com.br,Comercial"
+                mode:
+                  type: string
+                  enum: [merge, replace]
+                  default: merge
+      responses:
+        "200":
+          description: Previa de diferencas da importacao.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CsvImportPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /imports/contacts-csv:
+    post:
+      tags: [Imports]
+      summary: Importa contatos por CSV nos modos mesclar (merge) ou substituir (replace).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                mode:
+                  type: string
+                  enum: [merge, replace]
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                  example: "codigo,nome,email,equipe\n101,Joao Silva,joao@dominio.com.br,Comercial"
+                mode:
+                  type: string
+                  enum: [merge, replace]
+                  default: merge
       responses:
         "201":
           description: Resultado da importacao.
@@ -320,7 +401,7 @@ paths:
   /imports/logs:
     get:
       tags: [Imports]
-      summary: Lista logs de importacao.
+      summary: Lista logs de importacao (ultimos 90 dias).
       responses:
         "200":
           description: Logs de importacao.
@@ -344,7 +425,7 @@ paths:
   /sync/contact/{id}:
     post:
       tags: [Sync]
-      summary: Sincroniza um contato.
+      summary: Sincroniza um contato individual.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -361,13 +442,7 @@ paths:
   /sync/directory:
     post:
       tags: [Sync]
-      summary: Importa os contatos externos do diretorio compartilhado para o JSON local.
-      description: >-
-        Substitui a lista local pelo estado atual do diretorio compartilhado, preservando
-        identificador dos contatos encontrados pelo mesmo e-mail. Consulta apenas os grupos
-        correspondentes as equipes cadastradas no MAILBOX e vincula seus membros localmente.
-        Contatos sem grupo conhecido sao vinculados a equipe local SEM-EQUIPE, que nunca gera
-        um grupo no Workspace. Contatos do proprio dominio do Workspace sao ignorados.
+      summary: Importa contatos externos do diretorio compartilhado do Workspace para o SQLite local.
       responses:
         "200":
           description: Diretorio importado.
@@ -380,18 +455,34 @@ paths:
   /sync/contacts:
     post:
       tags: [Sync]
-      summary: Sincroniza todos os contatos ativos.
+      summary: Sincroniza todos os contatos (suporta ?async=true para execucao em fila com progresso).
+      parameters:
+        - in: query
+          name: async
+          schema:
+            type: boolean
       responses:
         "200":
-          description: Resumo da sincronizacao de contatos.
+          description: Resumo da sincronizacao.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncContactsResult"
+        "202":
+          description: Job enfileirado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncJob"
   /sync/teams:
     post:
       tags: [Sync]
-      summary: Sincroniza grupos das equipes ativas no Google Workspace.
+      summary: Sincroniza grupos das equipes no Google Workspace (suporta ?async=true).
+      parameters:
+        - in: query
+          name: async
+          schema:
+            type: boolean
       responses:
         "200":
           description: Resumo da sincronizacao de grupos.
@@ -399,10 +490,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncTeamsResult"
+        "202":
+          description: Job enfileirado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncJob"
   /sync/all:
     post:
       tags: [Sync]
-      summary: Sincroniza grupos de equipes e contatos ativos.
+      summary: Sincroniza grupos de equipes e contatos (suporta ?async=true).
+      parameters:
+        - in: query
+          name: async
+          schema:
+            type: boolean
       responses:
         "200":
           description: Resumo da sincronizacao completa.
@@ -416,20 +518,57 @@ paths:
                     $ref: "#/components/schemas/SyncTeamsResult"
                   contacts:
                     $ref: "#/components/schemas/SyncContactsResult"
+        "202":
+          description: Job enfileirado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncJob"
+  /sync/jobs:
+    get:
+      tags: [Sync]
+      summary: Lista jobs recentes da fila de sincronizacao/transferencia.
+      responses:
+        "200":
+          description: Lista de jobs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SyncJob"
+  /sync/jobs/{jobId}:
+    get:
+      tags: [Sync]
+      summary: Consulta progresso em tempo real de um job da fila.
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Estado atual do job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncJob"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /sync/logs:
     get:
       tags: [Sync]
-      summary: Lista logs de sincronizacao paginados.
+      summary: Lista logs de sincronizacao paginados (ultimos 90 dias).
       parameters:
         - in: query
           name: date
           schema:
             type: string
             pattern: "^\\d{4}-\\d{2}-\\d{2}$"
-          example: "2026-06-14"
         - in: query
           name: contact
-          description: Busca parcial por nome, codigo, e-mail, ID ou outro metadado relacionado ao contato.
           schema:
             type: string
         - in: query
@@ -440,6 +579,7 @@ paths:
               - syncContact
               - updateContact
               - deleteContact
+              - transferContact
               - syncTeamGroup
               - deleteTeamGroup
               - addContactToGroup
@@ -515,7 +655,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: Conflito de dados.
+      description: Conflito de dados ou divergencia com Workspace.
       content:
         application/json:
           schema:
@@ -564,9 +704,6 @@ components:
         teamId:
           type: string
           format: uuid
-        active:
-          type: boolean
-          default: true
     ContactUpdate:
       type: object
       properties:
@@ -580,13 +717,11 @@ components:
         teamId:
           type: string
           format: uuid
-        active:
-          type: boolean
     Contact:
       allOf:
         - $ref: "#/components/schemas/ContactInput"
         - type: object
-          required: [id, displayName, active, createdAt, updatedAt]
+          required: [id, displayName, createdAt, updatedAt]
           properties:
             id:
               type: string
@@ -612,14 +747,11 @@ components:
         name:
           type: string
           example: Comercial
-        active:
-          type: boolean
-          default: true
     Team:
       allOf:
         - $ref: "#/components/schemas/TeamInput"
         - type: object
-          required: [id, slug, active, createdAt, updatedAt]
+          required: [id, slug, createdAt, updatedAt]
           properties:
             id:
               type: string
@@ -629,13 +761,29 @@ components:
               example: comercial
             googleGroupName:
               type: string
-              description: Nome do grupo no Google Workspace (sincronizado com Google Workspace Groups)
             createdAt:
               type: string
               format: date-time
             updatedAt:
               type: string
               format: date-time
+    TeamDeletionCheck:
+      type: object
+      properties:
+        team:
+          type: object
+        groupExistsInWorkspace:
+          type: boolean
+        localContacts:
+          type: array
+          items:
+            type: object
+        workspaceMembers:
+          type: array
+          items:
+            type: string
+        hasMembers:
+          type: boolean
     ImportError:
       type: object
       required: [line, reason]
@@ -646,16 +794,57 @@ components:
         reason:
           type: string
           example: E-mail invalido
+    CsvImportPreview:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [merge, replace]
+        totalRows:
+          type: integer
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportError"
+        newTeams:
+          type: array
+          items:
+            type: string
+        toAdd:
+          type: array
+          items:
+            type: object
+        toUpdate:
+          type: array
+          items:
+            type: object
+        unchanged:
+          type: integer
+        toRemove:
+          type: array
+          items:
+            type: object
     ImportLog:
       type: object
-      required: [id, totalRows, imported, errors, createdAt]
+      required: [id, mode, totalRows, imported, added, updated, removed, errors, createdAt]
       properties:
         id:
           type: string
           format: uuid
+        mode:
+          type: string
+          enum: [merge, replace]
         totalRows:
           type: integer
         imported:
+          type: integer
+        added:
+          type: integer
+        updated:
+          type: integer
+        removed:
           type: integer
         errors:
           type: array
@@ -696,14 +885,6 @@ components:
           type: array
           items:
             type: object
-            required: [contactId, email, message]
-            properties:
-              contactId:
-                type: string
-              email:
-                type: string
-              message:
-                type: string
     SyncTeamsResult:
       type: object
       required: [total, synced, failed, groups, errors]
@@ -722,14 +903,34 @@ components:
           type: array
           items:
             type: object
-            required: [teamId, name, message]
-            properties:
-              teamId:
-                type: string
-              name:
-                type: string
-              message:
-                type: string
+    SyncJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [sync_contacts, sync_teams, sync_all, transfer_team]
+        title:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        total:
+          type: integer
+        processed:
+          type: integer
+        succeeded:
+          type: integer
+        failed:
+          type: integer
+        currentItem:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
     SyncLog:
       type: object
       required: [id, action, status, message, createdAt]
