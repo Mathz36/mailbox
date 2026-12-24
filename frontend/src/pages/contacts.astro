@@ -98,9 +98,9 @@ import AppLayout from "../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  import { ApiError, api, debounce, escapeHtml, formatDate, getApiUrl, waitForAuth } from "../lib/api";
+  import { ApiError, api, debounce, escapeHtml, formatDate, waitForAuth } from "../lib/api";
+  import { exportContactsCsv, handleContactWorkspaceDivergence } from "../lib/contactActions";
   import {
-    choiceModal,
     confirmModal,
     enableBackdropClose,
     setButtonLoading,
@@ -305,78 +305,8 @@ import AppLayout from "../layouts/AppLayout.astro";
     dialog.showModal();
   }
 
-  async function handleWorkspaceDivergence(contact: Contact, error: ApiError, context: "edit" | "delete") {
-    const code = error.details?.code;
-    if (code !== "WORKSPACE_CONTACT_NOT_FOUND" && code !== "WORKSPACE_GROUP_MEMBERSHIP_MISMATCH") {
-      return false;
-    }
-
-    if (context === "delete") {
-      const confirmed = await confirmModal({
-        title: "Divergência com o Google Workspace",
-        message: `${error.message}. Deseja remover o registro local de "${contact.displayName}" do MAILBOX mesmo assim?`,
-        confirmText: "Remover do MAILBOX",
-        variant: "danger"
-      });
-      if (!confirmed) return true;
-
-      await api(`/contacts/${contact.id}?forceLocal=true`, { method: "DELETE" });
-      toast(`Contato ${contact.displayName} removido do MAILBOX.`, "success");
-      await loadContacts();
-      return true;
-    }
-
-    dialog.close();
-    const choice = await choiceModal({
-      title: "Divergência detectada no Google Workspace",
-      message: `${error.message}. Escolha como deseja resolver para "${contact.displayName}" (${contact.email}):`,
-      actions: [
-        { id: "delete", label: "Remover do MAILBOX", variant: "danger" },
-        { id: "resync", label: "Recriar / Sincronizar no Workspace", variant: "primary" }
-      ]
-    });
-
-    if (choice === "delete") {
-      await api(`/contacts/${contact.id}?forceLocal=true`, { method: "DELETE" });
-      toast(`Contato ${contact.displayName} removido do MAILBOX.`, "success");
-      await loadContacts();
-    } else if (choice === "resync") {
-      await api(`/sync/contact/${contact.id}`, { method: "POST" });
-      toast(`Contato ${contact.displayName} sincronizado no Workspace. Agora você já pode editá-lo.`, "success");
-      await loadContacts();
-    }
-    return true;
-  }
-
-  async function exportCsv() {
-    setButtonLoading(exportBtn, true, "Exportando...");
-    try {
-      const response = await fetch(`${getApiUrl()}/contacts/export/csv`, { credentials: "include" });
-      if (!response.ok) {
-        const error = (await response.json().catch(() => ({ message: "Não foi possível exportar CSV." }))) as {
-          message?: string;
-        };
-        throw new Error(error.message ?? "Não foi possível exportar CSV.");
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "contacts.csv";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      toast("CSV exportado com sucesso.", "success");
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Erro ao exportar CSV.", "error");
-    } finally {
-      setButtonLoading(exportBtn, false);
-    }
-  }
-
   document.querySelector("#newContact")?.addEventListener("click", () => openForm());
-  exportBtn.addEventListener("click", () => void exportCsv());
+  exportBtn.addEventListener("click", () => void exportContactsCsv(exportBtn));
   document.querySelector("#cancelContact")?.addEventListener("click", () => dialog.close());
   clearFiltersBtn.addEventListener("click", () => {
     searchInput.value = "";
@@ -455,8 +385,12 @@ import AppLayout from "../layouts/AppLayout.astro";
     } catch (error) {
       if (id && error instanceof ApiError) {
         const current = contacts.find((c) => c.id === id);
-        if (current && (await handleWorkspaceDivergence(current, error, "edit"))) {
-          return;
+        if (current) {
+          dialog.close();
+          if (await handleContactWorkspaceDivergence(current, error, "edit", () => loadContacts())) {
+            return;
+          }
+          dialog.showModal();
         }
       }
       showFormError(error instanceof Error ? error.message : "Erro ao salvar contato.");
@@ -516,7 +450,10 @@ import AppLayout from "../layouts/AppLayout.astro";
       } catch (error) {
         row?.classList.remove("opacity-50", "pointer-events-none");
         setButtonLoading(button, false);
-        if (error instanceof ApiError && (await handleWorkspaceDivergence(contact, error, "delete"))) {
+        if (
+          error instanceof ApiError &&
+          (await handleContactWorkspaceDivergence(contact, error, "delete", () => loadContacts()))
+        ) {
           return;
         }
         toast(error instanceof Error ? error.message : "Erro ao excluir contato.", "error");

@@ -1,0 +1,277 @@
+<section class="panel mt-6 p-6">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="text-lg font-bold text-brand-900">Backups e Restauração do SQLite (<code>mailbox.db</code>)</h2>
+      <p class="mt-1 text-sm text-slate-600">
+        Os backups usam <code>VACUUM INTO</code> (snapshot consistente sem parar o servidor). O servidor também gera automaticamente <strong>1 backup diário</strong> mantendo os últimos 14 dias.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button id="downloadLiveBackupBtn" type="button" class="btn-primary">Baixar backup agora (.db)</button>
+      <button id="createServerBackupBtn" type="button" class="btn-secondary">Gerar backup no servidor</button>
+      <button id="uploadRestoreBtn" type="button" class="btn-warning">Restaurar de arquivo (.db)</button>
+      <input id="restoreFileInput" type="file" accept=".db,.sqlite,.sqlite3" class="sr-only" />
+    </div>
+  </div>
+
+  <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+    <strong>Nota sobre restauração em outro servidor:</strong> a chave privada do Google Workspace é salva criptografada usando o <code>AUTH_SESSION_SECRET</code> do <code>backend/.env</code>. Se restaurar o backup em um servidor novo mantendo o <strong>mesmo</strong> <code>AUTH_SESSION_SECRET</code>, tudo volta pronto; se usar um segredo diferente, todos os contatos, equipes e logs são restaurados normalmente e bastará reenviar o <code>.json</code> da Service Account acima.
+  </div>
+
+  <div class="mt-5 overflow-hidden rounded-md border border-brand-100">
+    <div class="overflow-x-auto">
+      <table class="min-w-full">
+        <thead class="bg-slate-50">
+          <tr>
+            <th class="th">Arquivo</th>
+            <th class="th">Tipo</th>
+            <th class="th">Data</th>
+            <th class="th">Tamanho</th>
+            <th class="th">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="backupsTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { api, escapeHtml, formatDate, getApiUrl, waitForAuth } from "../lib/api";
+  import { passwordConfirmModal, setButtonLoading, skeletonRows, toast } from "../lib/ui";
+
+  type BackupFileInfo = {
+    filename: string;
+    kind: "auto" | "manual" | "pre-restore";
+    sizeBytes: number;
+    createdAt: string;
+  };
+
+  const backupsTable = document.querySelector<HTMLTableSectionElement>("#backupsTable")!;
+  const downloadLiveBackupBtn = document.querySelector<HTMLButtonElement>("#downloadLiveBackupBtn")!;
+  const createServerBackupBtn = document.querySelector<HTMLButtonElement>("#createServerBackupBtn")!;
+  const uploadRestoreBtn = document.querySelector<HTMLButtonElement>("#uploadRestoreBtn")!;
+  const restoreFileInput = document.querySelector<HTMLInputElement>("#restoreFileInput")!;
+
+  function formatSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function kindBadge(kind: BackupFileInfo["kind"]): string {
+    if (kind === "auto") return `<span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Automático</span>`;
+    if (kind === "pre-restore") return `<span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Pré-restauração</span>`;
+    return `<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Manual</span>`;
+  }
+
+  async function loadBackups(showSkeleton = false) {
+    if (!(await waitForAuth())) return;
+    if (showSkeleton) backupsTable.innerHTML = skeletonRows(5, 3);
+    const backups = await api<BackupFileInfo[]>("/settings/backups");
+
+    backupsTable.innerHTML =
+      backups
+        .map(
+          (item) => `
+      <tr data-backup-row="${escapeHtml(item.filename)}">
+        <td class="td font-mono text-xs">${escapeHtml(item.filename)}</td>
+        <td class="td">${kindBadge(item.kind)}</td>
+        <td class="td whitespace-nowrap">${escapeHtml(formatDate(item.createdAt))}</td>
+        <td class="td whitespace-nowrap">${escapeHtml(formatSize(item.sizeBytes))}</td>
+        <td class="td">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn-secondary" data-download="${escapeHtml(item.filename)}">Baixar</button>
+            <button type="button" class="btn-warning" data-restore="${escapeHtml(item.filename)}">Restaurar</button>
+            <button type="button" class="btn-danger" data-delete="${escapeHtml(item.filename)}">Excluir</button>
+          </div>
+        </td>
+      </tr>
+    `
+        )
+        .join("") || `<tr><td colspan="5" class="td text-center text-slate-500">Nenhum backup salvo no servidor ainda.</td></tr>`;
+  }
+
+  async function downloadBackup(endpoint: string, fallbackName: string, adminPassword: string) {
+    const response = await fetch(`${getApiUrl()}${endpoint}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ adminPassword })
+    });
+
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({ message: "Não foi possível baixar o backup." }))) as {
+        message?: string;
+      };
+      throw new Error(err.message ?? "Não foi possível baixar o backup.");
+    }
+
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const filename = disposition.match(/filename="?([^"]+)"?/i)?.[1] ?? fallbackName;
+
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  downloadLiveBackupBtn.addEventListener("click", async () => {
+    const adminPassword = await passwordConfirmModal({
+      title: "Baixar backup do SQLite",
+      message: "Confirme a senha administrativa para gerar e baixar uma cópia consistente do banco de dados.",
+      confirmText: "Baixar backup",
+      variant: "primary"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(downloadLiveBackupBtn, true, "Gerando .db...");
+    try {
+      await downloadBackup("/settings/backups/download", "mailbox-backup.db", adminPassword);
+      toast("Backup baixado com sucesso.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao baixar backup.", "error");
+    } finally {
+      setButtonLoading(downloadLiveBackupBtn, false);
+    }
+  });
+
+  createServerBackupBtn.addEventListener("click", async () => {
+    setButtonLoading(createServerBackupBtn, true, "Salvando backup...");
+    try {
+      const created = await api<BackupFileInfo>("/settings/backups", { method: "POST" });
+      toast(`Backup criado no servidor: ${created.filename}`, "success");
+      await loadBackups();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao gerar backup.", "error");
+    } finally {
+      setButtonLoading(createServerBackupBtn, false);
+    }
+  });
+
+  uploadRestoreBtn.addEventListener("click", () => restoreFileInput.click());
+  restoreFileInput.addEventListener("change", async () => {
+    const file = restoreFileInput.files?.[0];
+    restoreFileInput.value = "";
+    if (!file) return;
+
+    const adminPassword = await passwordConfirmModal({
+      title: "Restaurar banco de dados de arquivo",
+      message: `Tem certeza que deseja substituir o banco atual pelo arquivo "${file.name}"?`,
+      detailsHtml: `<p class="rounded-md bg-amber-50 p-3 text-xs text-amber-950">Um <strong>backup de emergência automático</strong> do banco atual será salvo no servidor antes da restauração.</p>`,
+      confirmText: "Restaurar banco",
+      variant: "danger"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(uploadRestoreBtn, true, "Restaurando...");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("adminPassword", adminPassword);
+
+      const res = await api<{ safetyBackup: BackupFileInfo }>("/settings/backups/restore-upload", {
+        method: "POST",
+        body
+      });
+      toast(`Banco restaurado! Backup de segurança salvo em ${res.safetyBackup.filename}.`, "success", 7000);
+      window.dispatchEvent(new CustomEvent("mailbox:db-restored"));
+      await loadBackups();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao restaurar arquivo de backup.", "error");
+    } finally {
+      setButtonLoading(uploadRestoreBtn, false);
+    }
+  });
+
+  backupsTable.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
+    if (!button) return;
+
+    const downloadFile = button.dataset.download;
+    const restoreFile = button.dataset.restore;
+    const deleteFile = button.dataset.delete;
+    const row = button.closest("tr");
+
+    if (downloadFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Baixar backup salvo",
+        message: `Confirme a senha administrativa para baixar "${downloadFile}".`,
+        confirmText: "Baixar",
+        variant: "primary"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Baixando...");
+      try {
+        await downloadBackup(`/settings/backups/${encodeURIComponent(downloadFile)}/download`, downloadFile, adminPassword);
+        toast("Download iniciado.", "success");
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Erro ao baixar backup.", "error");
+      } finally {
+        setButtonLoading(button, false);
+      }
+      return;
+    }
+
+    if (restoreFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Restaurar backup do servidor",
+        message: `Deseja restaurar o banco de dados para o estado de "${restoreFile}"?`,
+        detailsHtml: `<p class="rounded-md bg-amber-50 p-3 text-xs text-amber-950">Um <strong>backup de emergência automático</strong> do estado atual será criado antes da restauração.</p>`,
+        confirmText: "Restaurar agora",
+        variant: "danger"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Restaurando...");
+      row?.classList.add("opacity-60");
+      try {
+        const res = await api<{ safetyBackup: BackupFileInfo }>(
+          `/settings/backups/${encodeURIComponent(restoreFile)}/restore`,
+          { method: "POST", body: JSON.stringify({ adminPassword }) }
+        );
+        toast(`Backup restaurado! Estado anterior salvo em ${res.safetyBackup.filename}.`, "success", 7000);
+        window.dispatchEvent(new CustomEvent("mailbox:db-restored"));
+        await loadBackups();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Erro ao restaurar backup.", "error");
+        setButtonLoading(button, false);
+        row?.classList.remove("opacity-60");
+      }
+      return;
+    }
+
+    if (deleteFile) {
+      const adminPassword = await passwordConfirmModal({
+        title: "Excluir backup",
+        message: `Excluir permanentemente o backup "${deleteFile}" do servidor?`,
+        confirmText: "Excluir backup",
+        variant: "danger"
+      });
+      if (!adminPassword) return;
+
+      setButtonLoading(button, true, "Excluindo...");
+      row?.classList.add("opacity-50", "pointer-events-none");
+      try {
+        await api(`/settings/backups/${encodeURIComponent(deleteFile)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ adminPassword })
+        });
+        toast(`Backup "${deleteFile}" excluído.`, "success");
+        await loadBackups();
+      } catch (error) {
+        row?.classList.remove("opacity-50", "pointer-events-none");
+        setButtonLoading(button, false);
+        toast(error instanceof Error ? error.message : "Erro ao excluir backup.", "error");
+      }
+    }
+  });
+
+  loadBackups(true).catch((error) => toast(error instanceof Error ? error.message : "Erro ao carregar backups.", "error"));
+</script>

@@ -13,57 +13,23 @@ import type {
   GoogleContactSyncResult,
   GoogleDirectoryContact
 } from "./GoogleContactsProvider.js";
+import {
+  buildContactXml,
+  entryHasEmail,
+  extractLinkHref,
+  parseSharedContactEntries,
+  parseSharedContactEntry,
+  toDirectoryContact,
+  type SharedContactEntry
+} from "./sharedContactsXml.js";
+
+export { decodeXml, extractLinkHref, parseSharedContactEntries, parseSharedContactEntry } from "./sharedContactsXml.js";
 
 const domainSharedContactsScope = "https://www.google.com/m8/feeds";
 const directoryGroupScopes = [
   "https://www.googleapis.com/auth/admin.directory.group",
   "https://www.googleapis.com/auth/admin.directory.group.member"
 ];
-
-export type SharedContactEntry = {
-  id?: string;
-  editUrl?: string;
-  xml: string;
-};
-
-export function decodeXml(value?: string): string {
-  return (value ?? "")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_match, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&quot;/g, "\"")
-    .replace(/&apos;/g, "'")
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
-}
-
-export function extractLinkHref(xml: string, rel: string): string | undefined {
-  for (const match of xml.matchAll(/<link\b([^>]*)\/?\s*>/g)) {
-    const attrs = match[1];
-    const relMatch = attrs.match(/\brel=["']([^"']+)["']/);
-    if (relMatch && decodeXml(relMatch[1]) === rel) {
-      const hrefMatch = attrs.match(/\bhref=["']([^"']+)["']/);
-      if (hrefMatch) {
-        return decodeXml(hrefMatch[1]);
-      }
-    }
-  }
-
-  return undefined;
-}
-
-export function parseSharedContactEntry(xml: string): SharedContactEntry {
-  const idMatch = xml.match(/<id>([\s\S]*?)<\/id>/);
-  return {
-    id: idMatch ? decodeXml(idMatch[1]) : undefined,
-    editUrl: extractLinkHref(xml, "edit"),
-    xml
-  };
-}
-
-export function parseSharedContactEntries(xml: string): SharedContactEntry[] {
-  return xml.match(/<entry[\s\S]*?<\/entry>/g)?.map((entryXml) => parseSharedContactEntry(entryXml)) ?? [];
-}
 
 export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProvider {
   constructor(
@@ -78,7 +44,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     while (nextUrl) {
       const xml = await this.request(nextUrl, { method: "GET" });
       const pageContacts = parseSharedContactEntries(xml)
-        .map((entry) => this.toDirectoryContact(entry))
+        .map((entry) => toDirectoryContact(entry))
         .filter((contact): contact is GoogleDirectoryContact => contact !== undefined);
       contacts.push(...pageContacts);
       nextUrl = extractLinkHref(xml, "next");
@@ -149,7 +115,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
           "Content-Type": "application/atom+xml",
           "If-Match": "*"
         },
-        body: this.buildContactXml(contact, existing.id)
+        body: buildContactXml(contact, existing.id)
       });
 
       await this.log("syncContact", `Contato compartilhado ${contact.displayName} atualizado no Workspace`, {
@@ -166,7 +132,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
       headers: {
         "Content-Type": "application/atom+xml"
       },
-      body: this.buildContactXml(contact)
+      body: buildContactXml(contact)
     });
     const created = parseSharedContactEntry(xml);
 
@@ -191,7 +157,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
         "Content-Type": "application/atom+xml",
         "If-Match": "*"
       },
-      body: this.buildContactXml(nextContact, existing.id)
+      body: buildContactXml(nextContact, existing.id)
     });
 
     await this.log("updateContact", `Contato compartilhado ${nextContact.displayName} atualizado no Workspace`, {
@@ -206,16 +172,11 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
   async deleteContact(contact: Contact): Promise<void> {
     const existing = await this.findContactByEmail(contact.email);
-
-    if (!existing?.editUrl) {
-      return;
-    }
+    if (!existing?.editUrl) return;
 
     await this.request(existing.editUrl, {
       method: "DELETE",
-      headers: {
-        "If-Match": "*"
-      }
+      headers: { "If-Match": "*" }
     });
 
     await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluido do Workspace`, {
@@ -233,9 +194,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
     await this.request(existing.editUrl, {
       method: "DELETE",
-      headers: {
-        "If-Match": "*"
-      }
+      headers: { "If-Match": "*" }
     });
 
     await this.log("deleteContact", `Contato compartilhado ${contact.displayName} excluido do Workspace`, {
@@ -323,7 +282,7 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     while (nextUrl && pagesVisited < 10) {
       const xml = await this.request(nextUrl, { method: "GET" });
       const entries = parseSharedContactEntries(xml);
-      const match = entries.find((entry) => this.entryHasEmail(entry.xml, email));
+      const match = entries.find((entry) => entryHasEmail(entry.xml, email));
       if (match) return match;
 
       nextUrl = extractLinkHref(xml, "next");
@@ -368,7 +327,6 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
 
   private async accessToken(): Promise<string> {
     const token = await this.googleAuth([domainSharedContactsScope]).getAccessToken();
-
     if (!token.token) {
       throw new AppError("Nao foi possivel obter token da conta de servico do Workspace", 502);
     }
@@ -474,55 +432,6 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     return `${slugify(teamName)}@${this.domain()}`;
   }
 
-  private buildContactXml(contact: Contact, id?: string): string {
-    const fullName = this.escapeXml(contact.displayName);
-    const email = this.escapeXml(contact.email);
-    const idXml = id ? `<atom:id>${this.escapeXml(id)}</atom:id>` : "";
-
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<atom:entry xmlns:atom="http://www.w3.org/2005/Atom" xmlns:gd="http://schemas.google.com/g/2005">
-  <atom:category scheme="http://schemas.google.com/g/2005#kind" term="http://schemas.google.com/contact/2008#contact" />
-  ${idXml}
-  <gd:name>
-    <gd:givenName>${fullName}</gd:givenName>
-    <gd:fullName>${fullName}</gd:fullName>
-  </gd:name>
-  <atom:content type="text">Sincronizado pelo MAILBOX</atom:content>
-  <gd:email rel="http://schemas.google.com/g/2005#work" primary="true" address="${email}" displayName="${fullName}" />
-</atom:entry>`;
-  }
-
-  private entryHasEmail(xml: string, email: string): boolean {
-    const addresses = [...xml.matchAll(/<gd:email[^>]+address=["']([^"']+)["']/g)].map((match) =>
-      decodeXml(match[1]).toLowerCase()
-    );
-
-    return addresses.includes(email.toLowerCase());
-  }
-
-  private toDirectoryContact(entry: SharedContactEntry): GoogleDirectoryContact | undefined {
-    const emailTags = [...entry.xml.matchAll(/<gd:email\b([^>]*)\/?\s*>/g)].map((match) => ({
-      email: decodeXml(this.match(match[1], /\baddress=["']([^"']+)["']/)),
-      primary: /\bprimary=["']true["']/i.test(match[1])
-    }));
-    const selectedEmail = emailTags.find((item) => item.primary)?.email ?? emailTags[0]?.email;
-
-    if (!selectedEmail) return undefined;
-
-    const fullName = decodeXml(this.match(entry.xml, /<gd:fullName>([\s\S]*?)<\/gd:fullName>/));
-    const title = decodeXml(this.match(entry.xml, /<title[^>]*>([\s\S]*?)<\/title>/));
-
-    return {
-      resourceName: entry.id,
-      displayName: (fullName || title || selectedEmail.split("@")[0]).trim(),
-      email: selectedEmail.trim().toLowerCase()
-    };
-  }
-
-  private match(value: string, pattern: RegExp): string | undefined {
-    return value.match(pattern)?.[1];
-  }
-
   private feedUrl(): string {
     return `https://www.google.com/m8/feeds/contacts/${encodeURIComponent(this.domain())}/full`;
   }
@@ -552,15 +461,6 @@ export class GoogleWorkspaceSharedContactsProvider implements GoogleContactsProv
     const data = (error as { response?: { data?: unknown } }).response?.data;
     const message = typeof data === "string" ? data : JSON.stringify(data ?? fallbackMessage);
     return new AppError(`${fallbackMessage}: ${message}`, 502);
-  }
-
-  private escapeXml(value: string): string {
-    return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&apos;");
   }
 
   private async log(action: string, message: string, metadata?: Record<string, unknown>): Promise<void> {

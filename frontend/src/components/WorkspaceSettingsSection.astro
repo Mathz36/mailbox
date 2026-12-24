@@ -1,0 +1,364 @@
+<section class="panel p-6">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="text-lg font-bold text-brand-900">Google Workspace (Service Account)</h2>
+      <p class="mt-1 text-sm text-slate-600">
+        As credenciais são salvas no SQLite com a chave privada criptografada via <strong>AES-256-GCM</strong> e aplicadas imediatamente sem reiniciar o servidor.
+      </p>
+    </div>
+    <span id="settingsSourceBadge" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+      Verificando...
+    </span>
+  </div>
+
+  <div id="decryptionWarning" class="mt-4 hidden rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+    <strong>Atenção:</strong> a chave privada salva não pôde ser descriptografada (provavelmente o <code>AUTH_SESSION_SECRET</code> no <code>.env</code> foi alterado). Reenvie o arquivo <code>.json</code> da Service Account e salve novamente.
+  </div>
+
+  <div
+    id="jsonDropZone"
+    class="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-brand-200 bg-brand-50/40 px-4 py-5 text-center transition hover:border-brand-400"
+  >
+    <p class="text-sm font-semibold text-brand-900">Importar arquivo .json da Service Account do Google Cloud (mais fácil)</p>
+    <p id="jsonFileHint" class="mt-1 text-xs text-slate-500">
+      Arraste ou clique para selecionar o arquivo .json baixado no Google Cloud — ele preenche automaticamente o <strong>E-mail da Service Account</strong> e a <strong>Chave Privada</strong>.
+    </p>
+    <input id="serviceAccountJsonFile" type="file" accept=".json,application/json" class="sr-only" />
+  </div>
+
+  <form id="workspaceForm" class="mt-5 space-y-4">
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="space-y-1">
+        <div class="flex items-center gap-1.5">
+          <label for="wsDomain" class="label">Domínio do Google Workspace</label>
+          <span class="group relative inline-flex" tabindex="0">
+            <span class="help-tip" aria-label="Ajuda sobre domínio">?</span>
+            <span class="help-tip-box">
+              Domínio principal da sua empresa no Google Workspace (sem <code>http://</code> ou <code>@</code>), por exemplo: <strong>dominio.com.br</strong>.
+            </span>
+          </span>
+        </div>
+        <input id="wsDomain" class="input" placeholder="dominio.com.br" required />
+      </div>
+
+      <div class="space-y-1">
+        <div class="flex items-center gap-1.5">
+          <label for="wsAdminEmail" class="label">E-mail do Administrador (Delegation)</label>
+          <span class="group relative inline-flex" tabindex="0">
+            <span class="help-tip" aria-label="Ajuda sobre e-mail do administrador">?</span>
+            <span class="help-tip-box">
+              E-mail de um <strong>Super Administrador</strong> do seu Google Workspace (ex: <strong>admin@dominio.com.br</strong>). A Service Account age em nome dessa conta via Domain-Wide Delegation.
+            </span>
+          </span>
+        </div>
+        <input id="wsAdminEmail" class="input" type="email" placeholder="admin@dominio.com.br" required />
+      </div>
+    </div>
+
+    <div class="grid gap-4 md:grid-cols-[1fr_240px]">
+      <div class="space-y-1">
+        <div class="flex items-center gap-1.5">
+          <label for="wsServiceAccountEmail" class="label">E-mail da Service Account</label>
+          <span class="group relative inline-flex" tabindex="0">
+            <span class="help-tip" aria-label="Ajuda sobre e-mail da Service Account">?</span>
+            <span class="help-tip-box">
+              Identifica o "robô" do Google Cloud autorizado a falar com seu Workspace (campo <code>client_email</code> dentro do arquivo <code>.json</code> da Service Account, ex: <strong>mailbox@projeto.iam.gserviceaccount.com</strong>). Preenchido automaticamente ao importar o <code>.json</code>.
+            </span>
+          </span>
+        </div>
+        <input id="wsServiceAccountEmail" class="input" type="email" placeholder="mailbox@projeto.iam.gserviceaccount.com" required />
+      </div>
+
+      <label class="block space-y-1">
+        <span class="label">Intervalo da fila de sync</span>
+        <select id="wsSyncDelayMs" class="input">
+          <option value="500">500 ms (rápido)</option>
+          <option value="1000" selected>1000 ms (padrão recomendado)</option>
+          <option value="1500">1500 ms (moderado)</option>
+          <option value="2000">2000 ms (conservador)</option>
+          <option value="3000">3000 ms (muito conservador)</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <label for="wsPrivateKey" class="label">Chave Privada PEM (nunca exibida após salvar)</label>
+          <span class="group relative inline-flex" tabindex="0">
+            <span class="help-tip" aria-label="Ajuda sobre chave privada">?</span>
+            <span class="help-tip-box">
+              É o valor do campo <code>private_key</code> dentro do arquivo <code>.json</code> da Service Account. Começa com <code>-----BEGIN PRIVATE KEY-----</code> e termina com <code>-----END PRIVATE KEY-----</code>. Aceita colar com quebras de linha reais ou com <code>\n</code>.
+            </span>
+          </span>
+        </div>
+        <span id="privateKeyStatus" class="text-xs font-medium text-slate-500"></span>
+      </div>
+      <textarea
+        id="wsPrivateKey"
+        rows="4"
+        class="input font-mono text-xs"
+        placeholder="-----BEGIN PRIVATE KEY-----&#10;MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC...&#10;-----END PRIVATE KEY-----"
+      ></textarea>
+
+      <details class="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+        <summary class="cursor-pointer font-semibold text-brand-900">
+          Ver exemplo de como preencher a Chave Privada (ou onde pegar no JSON)
+        </summary>
+        <div class="mt-2.5 space-y-2">
+          <p>
+            <strong>Jeito mais fácil:</strong> clique na área tracejada acima e selecione o arquivo <code>.json</code> baixado no Google Cloud. Se preferir colar manualmente, copie o conteúdo completo da chave incluindo as linhas <code>BEGIN</code> e <code>END</code>:
+          </p>
+          <pre class="overflow-x-auto rounded bg-slate-950 p-3 font-mono text-[11px] leading-5 text-white">-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC...
+...linhas da chave...
+-----END PRIVATE KEY-----</pre>
+          <p class="text-[11px] text-slate-600">
+            Se você copiar direto de dentro do <code>.json</code> (sem as aspas externas, com <code>\n</code> no meio), o MAILBOX converte os <code>\n</code> automaticamente ao salvar.
+          </p>
+        </div>
+      </details>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 pt-1">
+      <button id="saveWorkspaceBtn" type="submit" class="btn-primary">Salvar configurações</button>
+      <button id="testWorkspaceBtn" type="button" class="btn-secondary">Testar conexão real</button>
+      <button id="clearWorkspaceBtn" type="button" class="btn-danger hidden">Remover credenciais salvas</button>
+    </div>
+  </form>
+
+  <div id="testResultBox" class="mt-4 hidden grid gap-3 sm:grid-cols-2"></div>
+
+  <details class="mt-5 rounded-lg border border-brand-100 bg-brand-50/40 p-4 text-xs text-slate-700">
+    <summary class="cursor-pointer font-bold text-brand-900">
+      Guia rápido: escopos necessários na Domain-Wide Delegation (Google Admin Console)
+    </summary>
+    <div class="mt-3 space-y-2 leading-5">
+      <p>1. Crie uma Service Account no Google Cloud e baixe a chave em formato <strong>JSON</strong>.</p>
+      <p>2. No Google Admin Console (<em>Segurança → Controles de acesso e dados → Controles de API → Delegação em todo o domínio</em>), adicione o <strong>Client ID</strong> da Service Account com estes 3 escopos:</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-950 p-3 font-mono text-[11px] text-white">
+        <code id="scopesText" class="break-all">https://www.google.com/m8/feeds,https://www.googleapis.com/auth/admin.directory.group,https://www.googleapis.com/auth/admin.directory.group.member</code>
+        <button id="copyScopesBtn" type="button" class="shrink-0 rounded bg-brand-600 px-2.5 py-1 font-sans text-xs font-semibold text-white hover:bg-brand-500">Copiar escopos</button>
+      </div>
+      <p>3. Ative a <strong>Domain Shared Contacts API</strong> e a <strong>Admin SDK API</strong> no projeto do Google Cloud.</p>
+    </div>
+  </details>
+</section>
+
+<script>
+  import { api, escapeHtml, waitForAuth } from "../lib/api";
+  import { passwordConfirmModal, setButtonLoading, toast } from "../lib/ui";
+
+  type PublicWorkspaceSettings = {
+    source: "database" | "env" | "none";
+    configured: boolean;
+    decryptionFailed: boolean;
+    domain?: string;
+    adminEmail?: string;
+    serviceAccountEmail?: string;
+    hasPrivateKey: boolean;
+    syncDelayMs: number;
+  };
+
+  type ConnectionTestResult = {
+    ok: boolean;
+    sharedContacts: { ok: boolean; message: string };
+    directoryGroups: { ok: boolean; message: string };
+  };
+
+  const sourceBadge = document.querySelector<HTMLSpanElement>("#settingsSourceBadge")!;
+  const decryptionWarning = document.querySelector<HTMLDivElement>("#decryptionWarning")!;
+  const jsonDropZone = document.querySelector<HTMLDivElement>("#jsonDropZone")!;
+  const jsonFileInput = document.querySelector<HTMLInputElement>("#serviceAccountJsonFile")!;
+  const jsonFileHint = document.querySelector<HTMLParagraphElement>("#jsonFileHint")!;
+  const workspaceForm = document.querySelector<HTMLFormElement>("#workspaceForm")!;
+  const wsDomain = document.querySelector<HTMLInputElement>("#wsDomain")!;
+  const wsAdminEmail = document.querySelector<HTMLInputElement>("#wsAdminEmail")!;
+  const wsServiceAccountEmail = document.querySelector<HTMLInputElement>("#wsServiceAccountEmail")!;
+  const wsSyncDelayMs = document.querySelector<HTMLSelectElement>("#wsSyncDelayMs")!;
+  const wsPrivateKey = document.querySelector<HTMLTextAreaElement>("#wsPrivateKey")!;
+  const privateKeyStatus = document.querySelector<HTMLSpanElement>("#privateKeyStatus")!;
+  const saveWorkspaceBtn = document.querySelector<HTMLButtonElement>("#saveWorkspaceBtn")!;
+  const testWorkspaceBtn = document.querySelector<HTMLButtonElement>("#testWorkspaceBtn")!;
+  const clearWorkspaceBtn = document.querySelector<HTMLButtonElement>("#clearWorkspaceBtn")!;
+  const testResultBox = document.querySelector<HTMLDivElement>("#testResultBox")!;
+
+  let currentSettings: PublicWorkspaceSettings | null = null;
+
+  function renderSettings(settings: PublicWorkspaceSettings) {
+    currentSettings = settings;
+    decryptionWarning.classList.toggle("hidden", !settings.decryptionFailed);
+    clearWorkspaceBtn.classList.toggle("hidden", settings.source !== "database");
+
+    if (settings.decryptionFailed) {
+      sourceBadge.textContent = "Requer nova chave";
+      sourceBadge.className = "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700";
+    } else if (settings.source === "database" && settings.configured) {
+      sourceBadge.textContent = "Ativo (SQLite criptografado)";
+      sourceBadge.className = "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700";
+    } else if (settings.source === "env" && settings.configured) {
+      sourceBadge.textContent = "Ativo (via .env)";
+      sourceBadge.className = "rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-700";
+    } else {
+      sourceBadge.textContent = "Não configurado";
+      sourceBadge.className = "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800";
+    }
+
+    wsDomain.value = settings.domain ?? "";
+    wsAdminEmail.value = settings.adminEmail ?? "";
+    wsServiceAccountEmail.value = settings.serviceAccountEmail ?? "";
+    wsSyncDelayMs.value = String(settings.syncDelayMs ?? 1000);
+    wsPrivateKey.value = "";
+
+    if (settings.hasPrivateKey) {
+      privateKeyStatus.textContent = "Chave salva e criptografada (deixe em branco para manter)";
+      privateKeyStatus.className = "text-xs font-semibold text-emerald-700";
+      wsPrivateKey.placeholder =
+        "Chave privada já configurada com segurança. Cole uma nova ou importe outro .json apenas se quiser substituí-la.";
+    } else {
+      privateKeyStatus.textContent = "Nenhuma chave configurada";
+      privateKeyStatus.className = "text-xs font-medium text-amber-700";
+    }
+  }
+
+  async function loadSettings() {
+    if (!(await waitForAuth())) return;
+    renderSettings(await api<PublicWorkspaceSettings>("/settings/workspace"));
+  }
+
+  async function handleServiceAccountJson(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as { client_email?: string; private_key?: string };
+      if (!parsed.client_email || !parsed.private_key) {
+        throw new Error("O JSON não contém os campos 'client_email' e 'private_key' de uma Service Account do Google.");
+      }
+
+      wsServiceAccountEmail.value = parsed.client_email;
+      wsPrivateKey.value = parsed.private_key;
+      jsonFileHint.textContent = `Arquivo carregado: ${file.name} (${parsed.client_email})`;
+      toast("Credenciais extraídas do JSON! Informe domínio/admin e clique em Salvar.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao ler arquivo JSON.", "error");
+    }
+  }
+
+  jsonDropZone.addEventListener("click", () => jsonFileInput.click());
+  jsonFileInput.addEventListener("change", () => {
+    const file = jsonFileInput.files?.[0];
+    if (file) void handleServiceAccountJson(file);
+  });
+  jsonDropZone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    jsonDropZone.classList.add("border-brand-600", "bg-brand-100/50");
+  });
+  jsonDropZone.addEventListener("dragleave", () => jsonDropZone.classList.remove("border-brand-600", "bg-brand-100/50"));
+  jsonDropZone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    jsonDropZone.classList.remove("border-brand-600", "bg-brand-100/50");
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void handleServiceAccountJson(file);
+  });
+
+  document.querySelector("#copyScopesBtn")?.addEventListener("click", async () => {
+    const scopes = document.querySelector("#scopesText")?.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(scopes);
+      toast("Escopos copiados para a área de transferência!", "success");
+    } catch {
+      toast("Não foi possível copiar automaticamente.", "warning");
+    }
+  });
+
+  workspaceForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!wsPrivateKey.value.trim() && !currentSettings?.hasPrivateKey) {
+      toast("Importe o arquivo .json da Service Account ou informe a chave privada PEM.", "warning");
+      return;
+    }
+
+    const adminPassword = await passwordConfirmModal({
+      title: "Salvar configurações do Google Workspace",
+      message: "Por segurança, confirme a senha administrativa para criptografar e salvar as credenciais no SQLite.",
+      confirmText: "Salvar credenciais",
+      variant: "primary"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(saveWorkspaceBtn, true, "Salvando...");
+    try {
+      const updated = await api<PublicWorkspaceSettings>("/settings/workspace", {
+        method: "PUT",
+        body: JSON.stringify({
+          adminPassword,
+          domain: wsDomain.value,
+          adminEmail: wsAdminEmail.value,
+          serviceAccountEmail: wsServiceAccountEmail.value,
+          privateKey: wsPrivateKey.value.trim() || undefined,
+          syncDelayMs: Number(wsSyncDelayMs.value)
+        })
+      });
+      renderSettings(updated);
+      testResultBox.classList.add("hidden");
+      toast("Configurações do Google Workspace salvas e criptografadas com sucesso!", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao salvar configurações.", "error");
+    } finally {
+      setButtonLoading(saveWorkspaceBtn, false);
+    }
+  });
+
+  testWorkspaceBtn.addEventListener("click", async () => {
+    setButtonLoading(testWorkspaceBtn, true, "Testando APIs do Google...");
+    try {
+      const result = await api<ConnectionTestResult>("/settings/workspace/test", { method: "POST" });
+      testResultBox.classList.remove("hidden");
+      const card = (title: string, item: { ok: boolean; message: string }) => `
+        <div class="rounded-md border p-3 text-xs ${item.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}">
+          <p class="font-bold">${item.ok ? "✓" : "✕"} ${escapeHtml(title)}</p>
+          <p class="mt-1 break-words">${escapeHtml(item.message)}</p>
+        </div>
+      `;
+      testResultBox.innerHTML =
+        card("Domain Shared Contacts API", result.sharedContacts) +
+        card("Admin Directory API (Grupos)", result.directoryGroups);
+
+      toast(
+        result.ok ? "Conexão com ambas as APIs validada!" : "Uma ou mais APIs falharam no teste. Veja os detalhes.",
+        result.ok ? "success" : "warning"
+      );
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao testar conexão.", "error");
+    } finally {
+      setButtonLoading(testWorkspaceBtn, false);
+    }
+  });
+
+  clearWorkspaceBtn.addEventListener("click", async () => {
+    const adminPassword = await passwordConfirmModal({
+      title: "Remover credenciais salvas",
+      message: "As credenciais criptografadas do Google Workspace serão removidas do SQLite (voltando a usar o .env caso exista).",
+      confirmText: "Remover credenciais",
+      variant: "danger"
+    });
+    if (!adminPassword) return;
+
+    setButtonLoading(clearWorkspaceBtn, true, "Removendo...");
+    try {
+      renderSettings(
+        await api<PublicWorkspaceSettings>("/settings/workspace", {
+          method: "DELETE",
+          body: JSON.stringify({ adminPassword })
+        })
+      );
+      testResultBox.classList.add("hidden");
+      toast("Credenciais removidas do SQLite.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Erro ao remover credenciais.", "error");
+    } finally {
+      setButtonLoading(clearWorkspaceBtn, false);
+    }
+  });
+
+  window.addEventListener("mailbox:db-restored", () => void loadSettings());
+  loadSettings().catch((error) => toast(error instanceof Error ? error.message : "Erro ao carregar configurações.", "error"));
+</script>
