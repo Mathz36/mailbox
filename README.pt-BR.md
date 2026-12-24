@@ -206,9 +206,14 @@ O MAILBOX possui um [`Dockerfile`](Dockerfile) multi-stage que empacota o backen
 
 ### Rodar com Docker Compose
 
+Para rodar com Docker Compose localmente fora do Easypanel, copie `backend/.env.example` para `.env` na raiz do repositório, descomente `env_file` no [`docker-compose.yml`](docker-compose.yml) e execute:
+
 ```bash
+cp backend/.env.example .env
 docker compose up -d --build
 ```
+
+> Ao usar um serviço **Compose** no Easypanel, mantenha `env_file` comentado e configure todas as variáveis `AUTH_*` direto na aba **Environment** do Easypanel — assim o `docker-compose.yml` nunca sobrescreve suas credenciais.
 
 Acesse em `http://localhost:3333/login` (os dados ficam persistidos no volume Docker `mailbox_data` em `/data`).
 

@@ -206,9 +206,14 @@ MAILBOX ships with a multi-stage [`Dockerfile`](Dockerfile) that bundles both th
 
 ### Run with Docker Compose
 
+For standalone local Docker Compose, copy `backend/.env.example` to `.env` in the repository root, uncomment `env_file` in [`docker-compose.yml`](docker-compose.yml), and run:
+
 ```bash
+cp backend/.env.example .env
 docker compose up -d --build
 ```
+
+> When using an Easypanel **Compose** service, keep `env_file` commented out and manage all `AUTH_*` variables directly in Easypanel's **Environment** tab so nothing in `docker-compose.yml` overrides your panel settings.
 
 Access at `http://localhost:3333/login` (data persisted in the `mailbox_data` Docker volume at `/data`).
 
